@@ -1,0 +1,9 @@
+{
+  "name": "search-chrome-ext",
+  "private": true,
+  "type": "module",
+  "description": "Minimal Chrome extension port of the Search Android app: ask, get a streamed answer with numbered citations.",
+  "scripts": {
+    "test": "node --test \"test/*.test.js\""
+  }
+}
