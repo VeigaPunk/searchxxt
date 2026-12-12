@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Search options</title>
+  <link rel="stylesheet" href="options.css">
+  <script type="module" src="options.js"></script>
+</head>
+<body>
+  <main class="page">
+    <header class="intro">
+      <h1>Search options</h1>
+      <p>Search asks your selected text as a question and streams an answer with numbered citations from Exa, Parallel or Brave Search.</p>
+    </header>
+
+    <section class="settings" aria-labelledby="providers-heading">
+      <h2 id="providers-heading">Providers</h2>
+      <div id="provider-rows"></div>
+    </section>
+
+    <section class="settings" aria-labelledby="default-heading">
+      <h2 id="default-heading">Default provider</h2>
+      <label class="field-label" for="default-provider">Provider for new searches</label>
+      <select id="default-provider"></select>
+      <p class="help">Only providers with a saved key are listed.</p>
+    </section>
+
+    <section class="settings" aria-labelledby="selection-heading">
+      <h2 id="selection-heading">Selection</h2>
+      <label class="field-label" for="min-selection-length">Minimum selection length</label>
+      <input id="min-selection-length" type="number" min="1" step="1" value="9" aria-describedby="min-selection-help">
+      <p id="min-selection-help" class="help">Text shorter than this never offers “Search …”.</p>
+      <p id="min-selection-status" class="status" role="status" aria-live="polite"></p>
+    </section>
+
+    <p id="save-status" class="status shared-status" role="status" aria-live="polite"></p>
+  </main>
+</body>
+</html>

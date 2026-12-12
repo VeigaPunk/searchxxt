@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Search</title>
+    <link rel="stylesheet" href="sidepanel.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <span class="brand">Search</span>
+      <span id="provider" class="provider-label"></span>
+    </header>
+    <main>
+      <form id="ask-form" class="ask-form" autocomplete="off">
+        <input
+          id="query"
+          class="query"
+          type="text"
+          placeholder="Ask a question"
+          aria-label="Question"
+          autocomplete="off"
+          spellcheck="false"
+          disabled
+        >
+        <button id="ask" class="primary" type="submit" disabled>Ask</button>
+      </form>
+      <div class="run-row">
+        <p id="status" class="status" role="status"></p>
+        <button id="stop" class="secondary stop" type="button" hidden>Stop</button>
+      </div>
+      <div id="error" class="notice" role="alert" hidden>
+        <span id="error-message"></span>
+        <button id="error-settings" class="notice-action" type="button" hidden>Open settings</button>
+      </div>
+      <h2 id="question" class="question" hidden></h2>
+      <div id="answer" class="answer"></div>
+      <section id="sources-section" class="sources-section" hidden>
+        <h2 class="sources-heading">Sources</h2>
+        <ol id="sources" class="sources"></ol>
+      </section>
+    </main>
+    <script type="module" src="sidepanel.js"></script>
+  </body>
+</html>

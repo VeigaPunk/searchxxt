@@ -1,0 +1,359 @@
+import {
+  EVENT,
+  NO_PROVIDER_MESSAGE,
+  SearchError,
+  isAbort,
+} from "./lib/contract.js";
+import {
+  SETTINGS_KEY,
+  createSettingsStore,
+  effectiveProvider,
+  normalizeSettings,
+} from "./lib/storage.js";
+import { PENDING_QUERY_KEY } from "./lib/session.js";
+import { providerLabel, providerModule } from "./providers/index.js";
+import { renderAnswer } from "./lib/render.js";
+
+const store = createSettingsStore(chrome.storage.local);
+
+const elements = {
+  form: document.getElementById("ask-form"),
+  query: document.getElementById("query"),
+  ask: document.getElementById("ask"),
+  stop: document.getElementById("stop"),
+  status: document.getElementById("status"),
+  provider: document.getElementById("provider"),
+  question: document.getElementById("question"),
+  answer: document.getElementById("answer"),
+  sourcesSection: document.getElementById("sources-section"),
+  sources: document.getElementById("sources"),
+  notice: document.getElementById("error"),
+  noticeMessage: document.getElementById("error-message"),
+  noticeSettings: document.getElementById("error-settings"),
+};
+
+let settings = { keys: {}, defaultProvider: null };
+let markdown = "";
+let sources = [];
+let activeRun = null;
+let noticeKind = null;
+
+const handledPending = new Set();
+
+function resolveRunner(preferredId) {
+  if (preferredId && settings.keys[preferredId]) {
+    const module = providerModule(preferredId);
+    if (module) return { id: preferredId, module, apiKey: settings.keys[preferredId] };
+  }
+  const fallback = effectiveProvider(settings);
+  const module = providerModule(fallback);
+  return module ? { id: fallback, module, apiKey: settings.keys[fallback] } : null;
+}
+
+function updateProviderLabel() {
+  elements.provider.textContent = providerLabel(effectiveProvider(settings));
+}
+
+function syncControls() {
+  const running = Boolean(activeRun);
+  const usable = Boolean(effectiveProvider(settings));
+  elements.stop.hidden = !running;
+  elements.query.disabled = running || !usable;
+  elements.ask.disabled = running || !usable;
+}
+
+function showNotice(message, options = {}) {
+  noticeKind = options.kind ?? "error";
+  elements.noticeMessage.textContent = String(message);
+  elements.noticeSettings.hidden = !options.settings;
+  elements.notice.hidden = false;
+}
+
+function hideNotice() {
+  noticeKind = null;
+  elements.notice.hidden = true;
+  elements.noticeMessage.textContent = "";
+  elements.noticeSettings.hidden = true;
+}
+
+function showConfigNotice() {
+  showNotice(NO_PROVIDER_MESSAGE, { settings: true, kind: "config" });
+}
+
+function syncAvailability() {
+  if (!effectiveProvider(settings)) {
+    if (!activeRun) showConfigNotice();
+    return;
+  }
+  if (noticeKind === "config") hideNotice();
+}
+
+function renderAnswerNow() {
+  renderAnswer(elements.answer, markdown, sources);
+}
+
+function displayDomain(value) {
+  try {
+    return new URL(String(value ?? "")).hostname;
+  } catch {
+    return String(value ?? "");
+  }
+}
+
+function sourceHref(value) {
+  const href = String(value ?? "").trim();
+  if (!href) return null;
+  try {
+    const parsed = new URL(href);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? href : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A favicon is loaded from the network, so only an https URL is accepted. */
+function faviconHref(value) {
+  const href = String(value ?? "").trim();
+  if (!href) return null;
+  try {
+    return new URL(href).protocol === "https:" ? href : null;
+  } catch {
+    return null;
+  }
+}
+
+function renderSources() {
+  const fragment = document.createDocumentFragment();
+  sources.forEach((source, index) => {
+    const item = document.createElement("li");
+    item.id = `source-${index + 1}`;
+
+    const number = document.createElement("span");
+    number.className = "source-number";
+    number.textContent = String(index + 1);
+    item.append(number);
+
+    const faviconUrl = faviconHref(source?.favicon);
+    if (faviconUrl) {
+      const favicon = document.createElement("img");
+      favicon.className = "source-favicon";
+      favicon.src = faviconUrl;
+      favicon.alt = "";
+      favicon.referrerPolicy = "no-referrer";
+      favicon.addEventListener("error", () => favicon.remove());
+      item.append(favicon);
+    }
+
+    const text = document.createElement("div");
+    text.className = "source-text";
+
+    const href = sourceHref(source?.url);
+    const title = document.createElement(href ? "a" : "span");
+    title.className = "source-title";
+    title.textContent = String(source?.title || source?.url || "");
+    if (href) {
+      title.href = href;
+      title.target = "_blank";
+      title.rel = "noopener noreferrer";
+    }
+
+    const domain = document.createElement("span");
+    domain.className = "source-domain";
+    domain.textContent = displayDomain(source?.url);
+
+    text.append(title, domain);
+    item.append(text);
+    fragment.append(item);
+  });
+  elements.sources.replaceChildren(fragment);
+  elements.sourcesSection.hidden = sources.length === 0;
+}
+
+/** An answer larger than this is refused rather than re-parsed on every delta. */
+const MAX_ANSWER_CHARS = 400_000;
+
+let renderQueued = false;
+
+/** One re-parse per frame: a stream can deliver hundreds of deltas a second. */
+function scheduleRender() {
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => {
+    renderQueued = false;
+    renderAnswerNow();
+  });
+}
+
+/** Renders now, for when the run ends and a queued frame may never arrive. */
+function flushRender() {
+  renderQueued = false;
+  renderAnswerNow();
+}
+
+function handleEvent(event) {
+  if (!event || typeof event.type !== "string") return;
+  if (event.type === EVENT.STATUS) {
+    elements.status.textContent = String(event.message ?? "");
+    return;
+  }
+  if (event.type === EVENT.TEXT) {
+    markdown += String(event.text ?? "");
+    if (markdown.length > MAX_ANSWER_CHARS) {
+      stopActiveRun();
+      showNotice("That answer is too long to show here.");
+      return;
+    }
+    scheduleRender();
+    return;
+  }
+  if (event.type === EVENT.SOURCES) {
+    sources = Array.isArray(event.sources) ? event.sources : [];
+    renderSources();
+    scheduleRender();
+  }
+}
+
+function stopActiveRun() {
+  const controller = activeRun;
+  if (!controller) return;
+  activeRun = null;
+  controller.abort();
+  elements.status.textContent = "Stopped.";
+  syncControls();
+}
+
+async function startAsk(query, runner) {
+  if (!runner) {
+    showConfigNotice();
+    return;
+  }
+  if (activeRun) stopActiveRun();
+
+  markdown = "";
+  sources = [];
+  elements.answer.replaceChildren();
+  renderSources();
+  elements.question.textContent = query;
+  elements.question.hidden = false;
+  elements.status.textContent = "";
+  elements.query.value = "";
+  hideNotice();
+
+  const controller = new AbortController();
+  activeRun = controller;
+  syncControls();
+
+  try {
+    await runner.module.streamAsk({
+      query,
+      apiKey: runner.apiKey,
+      signal: controller.signal,
+      onEvent: (event) => {
+        if (activeRun !== controller) return;
+        handleEvent(event);
+      },
+    });
+    flushRender();
+    if (activeRun === controller) elements.status.textContent = "";
+  } catch (error) {
+    if (activeRun !== controller) return;
+    if (isAbort(error) || controller.signal.aborted) {
+      elements.status.textContent = "Stopped.";
+      return;
+    }
+    elements.status.textContent = "";
+    const failure =
+      error instanceof SearchError
+        ? error
+        : new SearchError("unknown", error?.message || "Something went wrong. Try again.");
+    const needsSettings = failure.kind === "unauthorized" || failure.kind === "out_of_credits";
+    showNotice(failure.message, { settings: needsSettings });
+  } finally {
+    if (activeRun === controller) {
+      activeRun = null;
+      syncControls();
+      syncAvailability();
+    }
+  }
+}
+
+async function submitQuestion(raw) {
+  const query = String(raw ?? "").trim();
+  if (!query) return;
+  const runner = resolveRunner(effectiveProvider(settings));
+  if (!runner) {
+    showConfigNotice();
+    return;
+  }
+  await startAsk(query, runner);
+}
+
+function applySettings(value) {
+  settings = normalizeSettings(value);
+  updateProviderLabel();
+  syncControls();
+  syncAvailability();
+}
+
+async function clearPending() {
+  await chrome.storage.session.remove(PENDING_QUERY_KEY);
+}
+
+async function acceptPending(pending) {
+  if (!pending || typeof pending !== "object") return;
+  const id = pending.id;
+  if (typeof id !== "string" || !id || handledPending.has(id)) return;
+  handledPending.add(id);
+
+  try {
+    await ready;
+  } catch {
+    // Settings failed to load; the default empty settings report the missing key below.
+  }
+
+  const query = String(pending.query ?? "").trim();
+  await clearPending();
+  if (!query) return;
+
+  const runner = resolveRunner(pending.provider);
+  if (!runner) {
+    elements.query.value = query;
+    showConfigNotice();
+    syncControls();
+    return;
+  }
+  await startAsk(query, runner);
+}
+
+elements.form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void submitQuestion(elements.query.value);
+});
+
+elements.stop.addEventListener("click", stopActiveRun);
+
+elements.noticeSettings.addEventListener("click", () => {
+  void chrome.runtime.openOptionsPage();
+});
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName === "local" && Object.hasOwn(changes, SETTINGS_KEY)) {
+    applySettings(changes[SETTINGS_KEY].newValue);
+  }
+  if (areaName === "session" && Object.hasOwn(changes, PENDING_QUERY_KEY)) {
+    void acceptPending(changes[PENDING_QUERY_KEY].newValue);
+  }
+});
+
+const ready = (async () => {
+  applySettings(await store.load());
+})();
+
+void ready
+  .then(async () => {
+    const stored = await chrome.storage.session.get(PENDING_QUERY_KEY);
+    await acceptPending(stored?.[PENDING_QUERY_KEY]);
+  })
+  .catch((error) => {
+    showNotice(error?.message || "Something went wrong. Try again.");
+  });
