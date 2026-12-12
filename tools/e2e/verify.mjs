@@ -10,19 +10,38 @@
 //
 // Playwright is a development-only dependency; the extension itself has none.
 
-import { createServer as createHttpServer } from "node:http";
-import { createServer as createHttpsServer } from "node:https";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
-import { EXPECTED_ANSWER_REQUEST, EXPECTED_RENDER, STREAM_WRITERS } from "./fixtures.mjs";
+import { EXPECTED_ANSWER_REQUEST, EXPECTED_RENDER } from "./fixtures.mjs";
+import {
+  createCertificates,
+  createMockState,
+  fixtureBodies,
+  startDirectMock,
+  startPageServer,
+} from "./mock-provider.mjs";
+
+// Which Chromium-family browser to drive. "chromium" uses Playwright's bundled
+// build; "chrome" and "msedge" use the installed Google Chrome / Microsoft Edge
+// via their Playwright channel. Firefox is driven by tools/e2e/firefox.mjs,
+// because Playwright's Firefox cannot load extensions.
+const TARGET = process.env.BROWSER ?? "chromium";
+const CHANNELS = { chromium: undefined, chrome: "chrome", msedge: "msedge" };
+if (!(TARGET in CHANNELS)) {
+  console.error(`Unknown BROWSER=${TARGET}. Use chromium, chrome or msedge.`);
+  process.exit(2);
+}
+const CHANNEL = CHANNELS[TARGET];
 
 const REPO = path.resolve(import.meta.dirname, "../..");
-const EVIDENCE = process.env.EVIDENCE ?? "/fast/scratch/searchxxt-ext/evidence";
-const PROFILE = process.env.PROFILE ?? "/fast/scratch/searchxxt-ext/e2e-profile";
-const TMP = process.env.TMPDIR ?? "/fast/scratch/searchxxt-ext/tmp";
-const DEBUG_PORT = Number(process.env.CDP_PORT ?? 9333);
+const SCRATCH = process.env.SCRATCH ?? "/fast/scratch/searchxxt-release/browsers";
+const EVIDENCE = process.env.EVIDENCE ?? path.join(SCRATCH, "evidence", TARGET);
+const PROFILE = process.env.PROFILE ?? path.join(SCRATCH, "profiles", TARGET);
+const TMP = process.env.TMPDIR ?? path.join(SCRATCH, "tmp", TARGET);
+// A per-target DevTools port so two engines can be driven in parallel.
+const DEBUG_PORT = Number(process.env.CDP_PORT ?? { chromium: 9333, chrome: 9334, msedge: 9335 }[TARGET]);
 
 const results = [];
 function check(name, condition, detail = "") {
@@ -37,107 +56,6 @@ async function loadPlaywright() {
     const globalRoot = execFileSync("npm", ["root", "-g"], { encoding: "utf8" }).trim();
     return await import(pathToFileURL(path.join(globalRoot, "playwright", "index.mjs")).href);
   }
-}
-
-/** Runs a fixture writer into a buffer, so a route can answer with the whole stream. */
-async function fixtureBody(provider) {
-  const chunks = [];
-  await STREAM_WRITERS[provider]({ enqueue: (chunk) => chunks.push(Buffer.from(chunk)), close: () => {} });
-  return Buffer.concat(chunks);
-}
-
-function startPageServer() {
-  const server = createHttpServer((request, response) => {
-    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    response.end(`<!doctype html><meta charset="utf-8"><title>fixture</title>
-      <style>body{font:16px/1.6 system-ui;margin:24px}p{margin:14px 0}</style>
-      <p id="long">The quick brown fox jumps over the lazy dog and keeps running far away.</p>
-      <p id="nine"><span id="nine-text">abcdefghi</span></p>
-      <p id="eight"><span id="eight-text">abcdefgh</span></p>
-      <p id="spaces"><span id="spaces-text">   a b   </span></p>`);
-  });
-  return new Promise((resolve) => {
-    server.listen(0, "127.0.0.1", () => resolve({ server, port: server.address().port }));
-  });
-}
-
-/** A throwaway self-signed certificate for the local provider stand-in. */
-function selfSignedCertificate() {
-  const key = path.join(TMP, "mock-key.pem");
-  const certificate = path.join(TMP, "mock-cert.pem");
-  execFileSync("openssl", [
-    "req", "-x509", "-newkey", "rsa:2048", "-nodes",
-    "-keyout", key, "-out", certificate, "-days", "1",
-    "-subj", "/CN=provider-mock",
-    "-addext", "subjectAltName=DNS:api.exa.ai,DNS:api.parallel.ai,DNS:api.search.brave.com",
-  ], { stdio: "ignore" });
-  return { key: readFileSync(key), cert: readFileSync(certificate) };
-}
-
-/**
- * A local HTTPS stand-in for the three provider APIs. Chromium resolves every provider
- * host here, so even the side panel (a target Playwright cannot route) talks to this
- * server and nothing leaves the machine.
- */
-function startProviderMock(requests, bodies, mockState) {
-  const server = createHttpsServer(selfSignedCertificate(), (request, response) => {
-    const chunks = [];
-    request.on("data", (chunk) => chunks.push(chunk));
-    request.on("end", () => {
-      const raw = Buffer.concat(chunks).toString("utf8");
-      const url = `https://${request.headers.host}${request.url}`;
-      let body = null;
-      try {
-        body = raw ? JSON.parse(raw) : null;
-      } catch {
-        body = null;
-      }
-      const provider = request.headers.host.startsWith("api.exa.ai")
-        ? "exa"
-        : request.headers.host.startsWith("api.parallel.ai")
-          ? "parallel"
-          : "brave";
-      requests.push({
-        provider,
-        url,
-        method: request.method,
-        headers: Object.fromEntries(Object.entries(request.headers).map(([name, value]) => [name.toLowerCase(), value])),
-        body,
-      });
-
-      const isKeyCheck =
-        url.endsWith("/websets/v0/teams/me") ||
-        url.endsWith("/v1/monitors/stats") ||
-        url.includes("/res/v1/web/search");
-      if (isKeyCheck) {
-        if (provider === "parallel" && mockState.refuseParallelKey) {
-          response.writeHead(401, { "content-type": "application/json" });
-          response.end(JSON.stringify({ error: { message: "invalid" } }));
-          return;
-        }
-        response.writeHead(200, { "content-type": "application/json" });
-        response.end(JSON.stringify({ ok: true, web: { results: [] } }));
-        return;
-      }
-      if (mockState.answerMode === "unauthorized") {
-        response.writeHead(401, { "content-type": "application/json" });
-        response.end(JSON.stringify({ error: "INVALID_API_KEY" }));
-        return;
-      }
-      if (mockState.answerMode === "never") {
-        // Leaves the request pending, which is what the Stop button is for.
-        return;
-      }
-      response.writeHead(200, {
-        "content-type": "text/event-stream; charset=utf-8",
-        "cache-control": "no-store",
-      });
-      response.end(bodies[provider]);
-    });
-  });
-  return new Promise((resolve) => {
-    server.listen(0, "127.0.0.1", () => resolve({ server, port: server.address().port }));
-  });
 }
 
 /** Selects an element's text with the Selection API: a real browser selection. */
@@ -189,28 +107,43 @@ mkdirSync(EVIDENCE, { recursive: true });
 mkdirSync(TMP, { recursive: true });
 rmSync(PROFILE, { recursive: true, force: true });
 mkdirSync(PROFILE, { recursive: true });
-const { server, port } = await startPageServer();
+const { port } = await startPageServer();
 
 // ---------------------------------------------------------------- provider mocks
 const requests = [];
-const bodies = {
-  exa: await fixtureBody("exa"),
-  parallel: await fixtureBody("parallel"),
-  brave: await fixtureBody("brave"),
-};
-const mockState = { answerMode: "stream", refuseParallelKey: true };
-const mock = await startProviderMock(requests, bodies, mockState);
+const bodies = await fixtureBodies();
+const mockState = createMockState();
+const certificate = await createCertificates(TMP);
+const mock = await startDirectMock({ requests, bodies, state: mockState, certificate });
 const resolverRules = [
   `MAP api.exa.ai 127.0.0.1:${mock.port}`,
   `MAP api.parallel.ai 127.0.0.1:${mock.port}`,
   `MAP api.search.brave.com 127.0.0.1:${mock.port}`,
 ].join(", ");
 
+// EXECUTABLE_PATH overrides the channel with a specific binary. On this host
+// /opt/google/chrome/chrome is a symlink to Chromium (an omarchy compatibility
+// shim), so the genuine Google Chrome is extracted to scratch and pointed at
+// directly instead of relying on the "chrome" channel.
+const EXECUTABLE_PATH = process.env.EXECUTABLE_PATH || undefined;
+console.log(
+  `browser target: ${TARGET}${CHANNEL ? ` (channel ${CHANNEL})` : ""}${EXECUTABLE_PATH ? ` (binary ${EXECUTABLE_PATH})` : ""}`,
+);
+// How the unpacked extension gets into the browser. Branded Google Chrome 137+
+// ignores --load-extension, so for it we load over the DevTools protocol's
+// Extensions.loadUnpacked instead. Chromium, Chrome for Testing and Edge still
+// honor the flag. LOAD_EXTENSION_VIA=cdp forces the DevTools path on any engine.
+const LOAD_VIA_CDP = (process.env.LOAD_EXTENSION_VIA ?? "flag") === "cdp";
+const loadFlags = LOAD_VIA_CDP
+  ? []
+  : [`--disable-extensions-except=${REPO}`, `--load-extension=${REPO}`];
+
 const context = await chromium.launchPersistentContext(PROFILE, {
   headless: false,
+  channel: EXECUTABLE_PATH ? undefined : CHANNEL,
+  executablePath: EXECUTABLE_PATH,
   args: [
-    `--disable-extensions-except=${REPO}`,
-    `--load-extension=${REPO}`,
+    ...loadFlags,
     "--no-first-run",
     "--no-default-browser-check",
     // Playwright cannot attach to a side panel target, so the panel is driven and
@@ -262,6 +195,15 @@ async function devtools() {
     },
     close: () => socket.close(),
   };
+}
+
+// Branded Chrome path: load the unpacked extension over DevTools, which is the
+// only automated route now that --load-extension is ignored there.
+if (LOAD_VIA_CDP) {
+  const loader = await devtools();
+  const loaded = await loader.send("Extensions.loadUnpacked", { path: REPO });
+  console.log(`Extensions.loadUnpacked -> ${loaded.id ?? JSON.stringify(loaded)}`);
+  loader.close();
 }
 
 let sw = context.serviceWorkers()[0];
@@ -600,10 +542,10 @@ console.log(`${results.length - failed.length}/${results.length} checks passed`)
 if (failed.length) console.log(`failed: ${failed.map((result) => result.name).join(" | ")}`);
 writeFileSync(
   path.join(EVIDENCE, "verify-results.json"),
-  JSON.stringify({ extensionId, results, requests: requests.length }, null, 2),
+  JSON.stringify({ target: TARGET, extensionId, results, requests: requests.length }, null, 2),
 );
 console.log(`screenshots and verify-results.json in ${EVIDENCE}`);
 
 await context.close();
-server.close();
+await mock.close();
 process.exit(failed.length ? 1 : 0);
