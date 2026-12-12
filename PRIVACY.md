@@ -111,7 +111,7 @@ This policy may change when the extension changes. The effective date at the top
 
 Project issue tracker: https://github.com/VeigaPunk/searchxxt/issues
 
-This is a placeholder address for the project issue tracker while the repository is not yet public.
+The repository is public: https://github.com/VeigaPunk/searchxxt
 
 ## Scope
 

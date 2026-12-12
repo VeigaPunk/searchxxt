@@ -2,7 +2,7 @@
 
 Version 0.1.0 · Last updated 2026-12-12
 
-This file holds the listing copy and review answers for the Chrome Web Store, Microsoft Edge Add-ons and Firefox AMO. Everything here describes the same release of the extension. Replace the GitHub placeholders with the public repository addresses before submitting.
+This file holds the listing copy and review answers for the Chrome Web Store, Microsoft Edge Add-ons and Firefox AMO. Everything here describes the same release of the extension. The GitHub repository links below are public.
 
 ## Listing name
 
@@ -136,7 +136,7 @@ Statements for the forms:
 | Microsoft Edge Add-ons | `https://github.com/VeigaPunk/searchxxt/blob/main/PRIVACY.md` |
 | Firefox AMO | `https://github.com/VeigaPunk/searchxxt/blob/main/PRIVACY.md` |
 
-Placeholder: this URL must be public and reachable before any submission. The repository has to be public, or the policy has to be hosted at another public address, for the stores to accept it.
+This URL is public and reachable; the repository was made public on 2026-12-12.
 
 ## Screenshots and icon
 
@@ -249,7 +249,7 @@ Do not declare analytics, telemetry, advertising or developer collection. If the
 | Support / issues | `https://github.com/VeigaPunk/searchxxt/issues` |
 | Privacy policy | `https://github.com/VeigaPunk/searchxxt/blob/main/PRIVACY.md` |
 
-These are placeholders until the repository is public.
+These addresses are public.
 
 ## Version
 
