@@ -133,7 +133,7 @@ export async function writeBraveStream(stream) {
   const encoder = new TextEncoder();
   const chunks = [
     "<answer>Paris is the capital",
-    `<citation>${JSON.stringify({
+    `.<citation>${JSON.stringify({
       url: "https://en.wikipedia.org/wiki/Paris",
       favicon: "https://en.wikipedia.org/favicon.ico",
       snippet: "<b>Paris</b>  is the capital of France",
