@@ -1,7 +1,9 @@
-// The service worker: it owns the selection context menu and hands a clicked
-// selection to the side panel. Chrome may stop and restart it at any time, so
-// every listener is registered at the top level and state is rebuilt on demand.
+// The background script: it owns the selection context menu and hands a clicked
+// selection to the panel. Chrome/Edge run it as an MV3 service worker, Firefox as
+// an MV3 event page; both may stop and restart it at any time, so every listener
+// is registered synchronously at the top level and state is rebuilt on demand.
 
+import { api } from "./lib/browser-api.js";
 import {
   SETTINGS_KEY,
   effectiveProvider,
@@ -13,11 +15,11 @@ import { decideSelectionState } from "./lib/menu.js";
 import { MENU_ID } from "./lib/menu-ids.js";
 import { runMenuClick } from "./lib/menu-click.js";
 
-// API keys live in `chrome.storage.local`, which content scripts can read by default.
-// They run on every http(s) page, so the area is restricted to the extension's own contexts.
-chrome.storage.local
-  .setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
-  .catch((error) => console.warn("Search: could not restrict storage access.", error));
+// API keys live in storage.local, which content scripts can read by default in
+// Chrome. They run on every http(s) page, so the area is restricted to the
+// extension's own contexts. Firefox has no setAccessLevel; restrictStorage is a
+// no-op there.
+api.restrictStorage().catch((error) => console.warn("Search: could not restrict storage access.", error));
 
 /** Last selection reported by each frame, so a settings change can re-evaluate it. */
 const lastSelections = new Map();
@@ -27,7 +29,7 @@ let cachedSettings = null;
 
 async function loadSettings() {
   try {
-    const stored = await chrome.storage.local.get(SETTINGS_KEY);
+    const stored = await api.storage.local.get(SETTINGS_KEY);
     cachedSettings = normalizeSettings(stored?.[SETTINGS_KEY]);
   } catch (error) {
     console.warn("Search: could not load settings.", error);
@@ -43,37 +45,6 @@ function settingsNow() {
 }
 
 /**
- * Chrome returns promises from contextMenus only since 123, while this extension
- * supports 116, so calls use the callback form and report failures through
- * `chrome.runtime.lastError`.
- */
-function menuCall(method, ...args) {
-  return new Promise((resolve, reject) => {
-    try {
-      chrome.contextMenus[method](...args, () => {
-        const error = chrome.runtime.lastError;
-        if (error) reject(new Error(error.message));
-        else resolve();
-      });
-    } catch (error) {
-      reject(error);
-    }
-  });
-}
-
-function createMenuItem(properties) {
-  return menuCall("create", properties);
-}
-
-function updateMenuItem(properties) {
-  return menuCall("update", MENU_ID, properties);
-}
-
-function removeMenuItems() {
-  return menuCall("removeAll");
-}
-
-/**
  * Removes first so repeated startup never hits a duplicate id. Calls are
  * serialized because install, startup and a message retry can overlap.
  */
@@ -86,15 +57,19 @@ function ensureMenu() {
 
 async function createMenu() {
   const settings = await settingsReady;
-  await removeMenuItems();
-  await createMenuItem({
-    id: MENU_ID,
-    title: menuTitle(effectiveProvider(settings)),
-    contexts: ["selection"],
-    visible: false,
-  });
+  // Firefox for Android has no context menus; the toolbar action is the only
+  // entry point there, and it opens the panel page in a tab instead.
+  if (api.hasMenus) {
+    await api.contextMenus.removeAll();
+    await api.contextMenus.create({
+      id: MENU_ID,
+      title: menuTitle(effectiveProvider(settings)),
+      contexts: ["selection"],
+      visible: false,
+    });
+  }
   try {
-    await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+    await api.openPanelOnActionClick();
   } catch (error) {
     // Never let optional panel wiring break menu creation.
     console.warn("Search: the toolbar action could not open the side panel.", error);
@@ -104,17 +79,17 @@ async function createMenu() {
 /** Updates the menu, recreating it once when a wake-up found it missing. */
 async function updateMenu(properties) {
   try {
-    await updateMenuItem(properties);
+    await api.contextMenus.update(MENU_ID, properties);
   } catch {
     await ensureMenu();
-    await updateMenuItem(properties);
+    await api.contextMenus.update(MENU_ID, properties);
   }
 }
 
 /** Shows or hides the menu and records what it was told in session storage. */
 async function showMenu(state) {
   await updateMenu({ visible: state.visible, title: state.title });
-  await chrome.storage.session.set({
+  await api.storage.session.set({
     [MENU_STATE_KEY]: createMenuState(
       state.visible,
       state.title,
@@ -126,6 +101,7 @@ async function showMenu(state) {
 }
 
 async function applySelection(tabId, text, context) {
+  if (!api.hasMenus) return;
   // Waits for the first load only; `settingsNow` carries every later change.
   await settingsReady;
   const selection = { text, context };
@@ -143,6 +119,7 @@ function newestSelection() {
 
 /** Re-evaluates the newest known selection after a settings change. */
 async function refreshMenu() {
+  if (!api.hasMenus) return;
   await settingsReady;
   const settings = settingsNow();
   const newest = newestSelection();
@@ -162,19 +139,19 @@ function forgetTab(tabId) {
   }
 }
 
-chrome.runtime.onInstalled.addListener(() => {
+api.runtime.onInstalled.addListener(() => {
   ensureMenu().catch((error) => {
     console.warn("Search: could not create the selection menu.", error);
   });
 });
 
-chrome.runtime.onStartup.addListener(() => {
+api.runtime.onStartup.addListener(() => {
   ensureMenu().catch((error) => {
     console.warn("Search: could not create the selection menu.", error);
   });
 });
 
-chrome.runtime.onMessage.addListener((message, sender) => {
+api.runtime.onMessage.addListener((message, sender) => {
   if (message?.type !== "selection" || typeof message.text !== "string") return;
   if (sender.tab?.id === undefined) return;
   // A background tab or a third-party frame must not fight the tab the user is looking at
@@ -185,7 +162,7 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   });
 });
 
-chrome.storage.onChanged.addListener((changes, areaName) => {
+api.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== "local" || !changes[SETTINGS_KEY]) return;
   cachedSettings = normalizeSettings(changes[SETTINGS_KEY].newValue);
   refreshMenu().catch((error) => {
@@ -198,21 +175,34 @@ function selectionKey(sender) {
   return `${sender.tab.id}:${sender.frameId ?? 0}`;
 }
 
-chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+api.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.status !== "loading") return;
   for (const key of [...lastSelections.keys()]) {
     if (key === `${tabId}` || key.startsWith(`${tabId}:`)) forgetTab(key);
   }
 });
 
-chrome.tabs.onRemoved.addListener((tabId) => {
+api.tabs.onRemoved.addListener((tabId) => {
   for (const key of [...lastSelections.keys()]) {
     if (key === `${tabId}` || key.startsWith(`${tabId}:`)) forgetTab(key);
   }
 });
 
-chrome.contextMenus.onClicked.addListener((info, tab) => {
+api.contextMenus.onClicked?.addListener((info, tab) => {
   // Cached settings, not a storage read: the click's user gesture must still be
-  // live when the side panel is opened.
-  runMenuClick(info, tab, { settings: settingsNow(), chrome, log: console.warn });
+  // live when the panel is opened.
+  runMenuClick(info, tab, { settings: settingsNow(), chrome: api, log: console.warn });
 });
+
+// Chrome/Edge open their side panel through setPanelBehavior (see createMenu).
+// Firefox desktop toggles its sidebar from the toolbar button, and Firefox for
+// Android, which has neither panel nor sidebar, opens the panel page in a tab.
+// Both count as the user gesture the panel API needs.
+if (!api.hasSidePanel) {
+  api.action.onClicked?.addListener(() => {
+    const opening = api.hasSidebar ? api.sidebarAction.toggle() : api.openPanel();
+    opening.catch((error) => {
+      console.warn("Search: could not open the panel from the toolbar action.", error);
+    });
+  });
+}

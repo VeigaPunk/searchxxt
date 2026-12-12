@@ -3,6 +3,8 @@
 (() => {
   const MAX_LENGTH = 1000;
   const DEBOUNCE_MS = 30;
+  // Firefox exposes the promise-based `browser` namespace, Chromium `chrome`.
+  const runtime = (globalThis.browser ?? globalThis.chrome).runtime;
   let timer = 0;
 
   function contextFor(target) {
@@ -15,7 +17,7 @@
   function report(context) {
     const text = (window.getSelection()?.toString() ?? "").slice(0, MAX_LENGTH);
     try {
-      chrome.runtime.sendMessage({ type: "selection", text, context }).catch(() => {});
+      Promise.resolve(runtime.sendMessage({ type: "selection", text, context })).catch(() => {});
     } catch {
       // The extension was reloaded, so this page's script has no runtime anymore.
     }

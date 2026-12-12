@@ -10,11 +10,12 @@ import {
   effectiveProvider,
   normalizeSettings,
 } from "./lib/storage.js";
+import { api } from "./lib/browser-api.js";
 import { PENDING_QUERY_KEY } from "./lib/session.js";
 import { providerLabel, providerModule } from "./providers/index.js";
 import { renderAnswer } from "./lib/render.js";
 
-const store = createSettingsStore(chrome.storage.local);
+const store = createSettingsStore(api.storage.local);
 
 const elements = {
   form: document.getElementById("ask-form"),
@@ -30,6 +31,9 @@ const elements = {
   notice: document.getElementById("error"),
   noticeMessage: document.getElementById("error-message"),
   noticeSettings: document.getElementById("error-settings"),
+  // Present once the release slice's markup lands; null-safe until then.
+  noticeRetry: document.getElementById("error-retry"),
+  empty: document.getElementById("empty-state"),
 };
 
 let settings = { keys: {}, defaultProvider: null };
@@ -37,6 +41,7 @@ let markdown = "";
 let sources = [];
 let activeRun = null;
 let noticeKind = null;
+let lastQuery = "";
 
 const handledPending = new Set();
 
@@ -66,6 +71,7 @@ function showNotice(message, options = {}) {
   noticeKind = options.kind ?? "error";
   elements.noticeMessage.textContent = String(message);
   elements.noticeSettings.hidden = !options.settings;
+  if (elements.noticeRetry) elements.noticeRetry.hidden = !options.retry;
   elements.notice.hidden = false;
 }
 
@@ -74,6 +80,7 @@ function hideNotice() {
   elements.notice.hidden = true;
   elements.noticeMessage.textContent = "";
   elements.noticeSettings.hidden = true;
+  if (elements.noticeRetry) elements.noticeRetry.hidden = true;
 }
 
 function showConfigNotice() {
@@ -213,12 +220,17 @@ function handleEvent(event) {
   }
 }
 
+function setBusy(busy) {
+  elements.answer.setAttribute("aria-busy", busy ? "true" : "false");
+}
+
 function stopActiveRun() {
   const controller = activeRun;
   if (!controller) return;
   activeRun = null;
   controller.abort();
   elements.status.textContent = "Stopped.";
+  setBusy(false);
   syncControls();
 }
 
@@ -229,10 +241,12 @@ async function startAsk(query, runner) {
   }
   if (activeRun) stopActiveRun();
 
+  lastQuery = query;
   markdown = "";
   sources = [];
   elements.answer.replaceChildren();
   renderSources();
+  if (elements.empty) elements.empty.hidden = true;
   elements.question.textContent = query;
   elements.question.hidden = false;
   elements.status.textContent = "";
@@ -241,6 +255,7 @@ async function startAsk(query, runner) {
 
   const controller = new AbortController();
   activeRun = controller;
+  setBusy(true);
   syncControls();
 
   try {
@@ -267,10 +282,13 @@ async function startAsk(query, runner) {
         ? error
         : new SearchError("unknown", error?.message || "Something went wrong. Try again.");
     const needsSettings = failure.kind === "unauthorized" || failure.kind === "out_of_credits";
-    showNotice(failure.message, { settings: needsSettings });
+    // Auth and credit failures need a settings change, not a retry; the rest
+    // (network, server, rate limit, unknown) are worth retrying in place.
+    showNotice(failure.message, { settings: needsSettings, retry: !needsSettings });
   } finally {
     if (activeRun === controller) {
       activeRun = null;
+      setBusy(false);
       syncControls();
       syncAvailability();
     }
@@ -296,7 +314,7 @@ function applySettings(value) {
 }
 
 async function clearPending() {
-  await chrome.storage.session.remove(PENDING_QUERY_KEY);
+  await api.storage.session.remove(PENDING_QUERY_KEY);
 }
 
 async function acceptPending(pending) {
@@ -332,11 +350,23 @@ elements.form.addEventListener("submit", (event) => {
 
 elements.stop.addEventListener("click", stopActiveRun);
 
-elements.noticeSettings.addEventListener("click", () => {
-  void chrome.runtime.openOptionsPage();
+elements.noticeRetry?.addEventListener("click", () => {
+  if (!activeRun && lastQuery) void submitQuestion(lastQuery);
 });
 
-chrome.storage.onChanged.addListener((changes, areaName) => {
+// Escape cancels an in-flight stream, matching the Stop button.
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && activeRun) {
+    event.preventDefault();
+    stopActiveRun();
+  }
+});
+
+elements.noticeSettings.addEventListener("click", () => {
+  void api.runtime.openOptionsPage();
+});
+
+api.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === "local" && Object.hasOwn(changes, SETTINGS_KEY)) {
     applySettings(changes[SETTINGS_KEY].newValue);
   }
@@ -351,7 +381,7 @@ const ready = (async () => {
 
 void ready
   .then(async () => {
-    const stored = await chrome.storage.session.get(PENDING_QUERY_KEY);
+    const stored = await api.storage.session.get(PENDING_QUERY_KEY);
     await acceptPending(stored?.[PENDING_QUERY_KEY]);
   })
   .catch((error) => {

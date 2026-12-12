@@ -1,5 +1,6 @@
-// Short-lived state shared between the service worker and the side panel through
-// `chrome.storage.session` (gone when the browser closes, never written to disk).
+// Short-lived state shared between the background (Chrome/Edge's service worker,
+// Firefox's event page) and the panel through storage.session: gone when the
+// browser closes, never written to disk. Firefox 115+ and Chrome 102+ both have it.
 
 /** Key of the question the context-menu click handed to the side panel. */
 export const PENDING_QUERY_KEY = "search.pendingQuery";
