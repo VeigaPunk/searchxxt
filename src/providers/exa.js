@@ -107,7 +107,8 @@ function handleAnswerPayload(payload, textSeen, emit) {
       const content = stringField(choice?.delta, "content");
       if (content) {
         emit({ type: EVENT.TEXT, text: content });
-        seen = true;
+        // Whitespace is not an answer; a stream of only padding must still fail.
+        if (content.trim()) seen = true;
       }
     }
   }

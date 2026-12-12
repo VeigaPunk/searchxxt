@@ -17,6 +17,8 @@ const elements = {
   minLength: null,
   minLengthStatus: null,
   saveStatus: null,
+  setupGuide: null,
+  setupLinks: null,
 };
 
 /** Provider id -> the card's elements and transient check state. */
@@ -31,7 +33,10 @@ document.addEventListener("DOMContentLoaded", () => {
   elements.minLength = document.getElementById("min-selection-length");
   elements.minLengthStatus = document.getElementById("min-selection-status");
   elements.saveStatus = document.getElementById("save-status");
+  elements.setupGuide = document.getElementById("setup-guide");
+  elements.setupLinks = document.getElementById("setup-provider-links");
 
+  paintSetupLinks();
   for (const id of PROVIDER_IDS) rows.set(id, createProviderRow(id));
 
   elements.defaultProvider.addEventListener("change", handleDefaultChange);
@@ -50,6 +55,27 @@ async function loadSettings() {
   for (const id of PROVIDER_IDS) paintRow(id);
   paintDefaultProvider();
   paintMinLength();
+  paintSetupGuide();
+}
+
+/** Static "get a key" links, built from the contract so the URLs never drift. */
+function paintSetupLinks() {
+  const fragment = document.createDocumentFragment();
+  PROVIDER_IDS.forEach((id, index) => {
+    if (index > 0) fragment.append(document.createTextNode(" · "));
+    const link = document.createElement("a");
+    link.href = PROVIDERS[id].apiKeysUrl;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = PROVIDERS[id].label;
+    fragment.append(link);
+  });
+  elements.setupLinks.replaceChildren(fragment);
+}
+
+/** The first-run card is only useful while nothing is configured. */
+function paintSetupGuide() {
+  elements.setupGuide.hidden = configuredProviders(settings).length > 0;
 }
 
 function createProviderRow(id) {
@@ -65,13 +91,16 @@ function createProviderRow(id) {
   const heading = document.createElement("h3");
   heading.textContent = provider.label;
 
+  const state = document.createElement("span");
+  state.className = "provider-state";
+
   const keyLink = document.createElement("a");
   keyLink.href = provider.apiKeysUrl;
   keyLink.target = "_blank";
   keyLink.rel = "noopener noreferrer";
   keyLink.textContent = "Get a key";
 
-  head.append(heading, keyLink);
+  head.append(heading, state, keyLink);
 
   const label = document.createElement("label");
   label.className = "field-label";
@@ -84,6 +113,7 @@ function createProviderRow(id) {
   input.autocomplete = "off";
   input.spellcheck = false;
   input.placeholder = "Paste API key";
+  input.setAttribute("aria-describedby", `provider-${id}-preview provider-${id}-status`);
 
   const field = document.createElement("div");
   field.className = "field";
@@ -91,6 +121,7 @@ function createProviderRow(id) {
 
   const preview = document.createElement("p");
   preview.className = "key-preview";
+  preview.id = `provider-${id}-preview`;
   preview.hidden = true;
 
   const actions = document.createElement("div");
@@ -111,17 +142,19 @@ function createProviderRow(id) {
 
   const status = document.createElement("p");
   status.className = "status";
+  status.id = `provider-${id}-status`;
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
 
   card.append(head, field, preview, actions, status);
   elements.rows.append(card);
 
-  const row = { id, card, input, preview, check, remove, status, busy: false };
+  const row = { id, card, input, preview, check, remove, status, state, busy: false };
 
   check.addEventListener("click", () => void handleCheck(row));
   remove.addEventListener("click", () => void handleRemove(row));
   input.addEventListener("input", () => {
+    input.removeAttribute("aria-invalid");
     if (!settings || row.busy) return;
     check.disabled = input.value.trim() === "";
   });
@@ -135,6 +168,9 @@ function paintRow(id) {
   row.input.value = storedKey ?? "";
   row.preview.textContent = storedKey ? `Stored key ${keyPreview(storedKey)}` : "";
   row.preview.hidden = !storedKey;
+  row.state.textContent = storedKey ? "Saved" : "Not configured";
+  row.card.dataset.configured = storedKey ? "true" : "false";
+  row.input.removeAttribute("aria-invalid");
   row.busy = false;
   row.card.removeAttribute("aria-busy");
   row.check.disabled = row.input.value.trim() === "";
@@ -200,6 +236,7 @@ async function handleCheck(row) {
 
   const apiKey = row.input.value.trim();
   if (!apiKey) {
+    row.input.setAttribute("aria-invalid", "true");
     setStatus(row.status, "Paste an API key first.", "error");
     return;
   }
@@ -211,6 +248,7 @@ async function handleCheck(row) {
     await providerModule(row.id).checkKey({ apiKey });
   } catch (error) {
     setBusy(row, false);
+    row.input.setAttribute("aria-invalid", "true");
     setStatus(
       row.status,
       error instanceof SearchError ? error.message : "The check failed. Check your connection and try again.",
@@ -233,6 +271,7 @@ async function handleCheck(row) {
 
   paintRow(row.id);
   paintDefaultProvider();
+  paintSetupGuide();
   setStatus(row.status, `${PROVIDERS[row.id].label} key works. Saved.`, "success");
 }
 
@@ -260,6 +299,7 @@ async function handleRemove(row) {
 
   paintRow(row.id);
   paintDefaultProvider();
+  paintSetupGuide();
   setStatus(row.status, "", "");
   setStatus(elements.saveStatus, `${PROVIDERS[row.id].label} key removed.`, "success");
 }

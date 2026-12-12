@@ -106,7 +106,7 @@ export async function streamAsk({ query, apiKey, signal, onEvent, fetchImpl = gl
   const handlePiece = (piece) => {
     if (piece.type === "text") {
       if (piece.text === "") return;
-      textSeen = true;
+      if (piece.text.trim() !== "") textSeen = true;
       emit({ type: "text", text: piece.text });
       return;
     }

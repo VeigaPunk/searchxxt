@@ -331,6 +331,11 @@ function extractCompletedOutput(response, state) {
 }
 
 function flushAnswer(state, emitter) {
+  // A stream of only whitespace is as empty as a stream with no deltas. Check
+  // before the no-op return so an already-emitted blank answer still fails.
+  if (state.text.trim().length === 0) {
+    throw new SearchError("server", EMPTY_ANSWER_MESSAGE);
+  }
   if (state.emittedLength !== 0 && state.emittedLength === state.text.length) return;
 
   const cited = applyCitations(state.text, state.citations, state.readPages);
@@ -340,10 +345,6 @@ function flushAnswer(state, emitter) {
   ) {
     emitter.send({ type: EVENT.SOURCES, sources: cited.sources });
   }
-  if (cited.text.length === 0) {
-    throw new SearchError("server", EMPTY_ANSWER_MESSAGE);
-  }
-
   // Text events are append-only. A marker at a word boundary may move when later
   // text arrives; when the rendered prefix changed, append the new raw text.
   const delta = cited.text.startsWith(state.emittedText)
