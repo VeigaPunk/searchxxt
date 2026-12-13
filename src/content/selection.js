@@ -93,12 +93,17 @@
     return clipPath === "inset(50%)";
   }
 
-  /** `sr-only` / `visually-hidden`: a clipped 1px box whose text is never painted. */
+  /** `sr-only` / `visually-hidden`: a clipped or off-canvas box whose text is never painted. */
   function isClipped(style) {
     if (!style) return false;
     if (isFullyClipped(style)) return true;
     const position = style.position;
     if (position !== "absolute" && position !== "fixed") return false;
+    // The classic off-screen technique: a normal-sized box parked far outside
+    // the viewport. Values this extreme are not normal layout.
+    const left = Number.parseFloat(style.left);
+    const top = Number.parseFloat(style.top);
+    if (left <= -1000 || top <= -1000) return true;
     const width = Number.parseFloat(style.width);
     const height = Number.parseFloat(style.height);
     if (!(width <= 1) || !(height <= 1)) return false;

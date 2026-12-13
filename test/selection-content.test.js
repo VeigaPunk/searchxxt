@@ -51,6 +51,8 @@ class FakeElement {
       opacity: "1",
       fontSize: "16px",
       position: "static",
+      left: "auto",
+      top: "auto",
       width: "auto",
       height: "auto",
       overflow: "visible",
@@ -317,6 +319,8 @@ test("every cheap invisibility signal drops the text inside it", () => {
     ["zero-area clip-path", { style: { clipPath: "inset(50%)" } }],
     ["zero clip on a normal box", { style: { clip: "rect(0px, 0px, 0px, 0px)" } }],
     ["text-indent off-canvas", { style: { overflow: "hidden", textIndent: "-9999px" } }],
+    ["parked off-canvas left", { style: { position: "absolute", left: "-9999px" } }],
+    ["parked off-canvas top", { style: { position: "fixed", top: "-2000px" } }],
     ["engine checkVisibility", { checkVisibility: () => false }],
   ];
   const children = [page.text("Visible start ")];
