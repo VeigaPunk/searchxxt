@@ -223,7 +223,7 @@ Ask a question or highlight text and get a streamed answer with numbered citatio
 
 ### Description
 
-Plain text, no HTML. 2575 characters (addons-server limit 15,000).
+Plain text, no HTML. 2691 characters (addons-server limit 15,000).
 
 ```text
 Search is a Firefox extension for asking a question and reading a cited answer in the sidebar without leaving the page you are on.
@@ -260,7 +260,7 @@ Your keys and settings stay in Firefox's local extension storage on this compute
 
 REQUIREMENTS
 
-Firefox with support for Manifest V3 extensions and the sidebar. The Firefox build declares sidebar_action and has no sidePanel permission.
+Firefox desktop with support for Manifest V3 extensions and the sidebar; the build declares sidebar_action and has no sidePanel permission. Firefox for Android 142 or newer also works: Fenix has no sidebar, so the toolbar button opens the answer in a tab.
 
 SUPPORT
 

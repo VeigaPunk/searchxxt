@@ -103,8 +103,8 @@ export class Rdp {
     return (await this.request("root", "listTabs")).tabs ?? [];
   }
 
-  async addons() {
-    return (await this.request("root", "listAddons")).addons ?? [];
+  async addons(timeout = 20_000) {
+    return (await this.request("root", "listAddons", {}, timeout)).addons ?? [];
   }
 
   async targetFor(tabActor) {

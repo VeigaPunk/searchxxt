@@ -31,11 +31,19 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Security
 
-<!-- parent: hardening findings from the security review go here -->
+- Highlighted text now contains only visible page text: text inside hidden elements (`display`, `visibility`, `opacity`, `content-visibility`, `aria-hidden`, `inert`, clipped or off-canvas boxes, zero font size) and zero-width or bidi format characters are dropped before a question is sent. The menu passes the panel the same cleaned text the reader saw, and the ask bar is capped at 4,000 characters so the panel shows exactly what is sent.
+- Provider failures no longer reach the panel word for word. Each status maps to fixed wording, an optional detail is stripped of control and bidi characters and capped at 200 characters, and the API key is redacted even when a provider echoes it.
+- Source and citation links must be plain `https` URLs without credentials; the domain is shown in punycode form so a lookalike script cannot pass for another site. Links open with no referrer, and a favicon that cannot be loaded is replaced by a bundled placeholder.
+- The extension pages now declare a content security policy that allows scripts and styles only from the package, images only from the package and `https`, and connections only to the three provider APIs.
+- Brave Search uses the web-search fallback only when the key's plan lacks Answers; an invalid key or a key with no subscription now has its own message instead of silently degrading.
 
 ### Verified
 
-<!-- parent: real-provider, Firefox for Android and native right-click verification lines go here -->
+- Chromium 70/70, real Microsoft Edge 70/70 and real Firefox desktop 30/30 end-to-end checks pass on the 0.1.1 tree, each against a local HTTPS provider stand-in.
+- The native right-click → menu-item click is automated: a real X11 right-click on selected text, OCR of the native menu, a real mouse click on `Search “…” with <Provider>`, and an assertion that the side panel or sidebar opens with that question and renders the streamed answer — Chromium 30/30, Firefox 8/8. An 8-character selection opens the menu without the entry.
+- Firefox for Android is verified on a real Mozilla Fenix 162 build (Android 16, x86_64): the options page renders, a key is checked and stored, the toolbar action opens the panel in a tab, a question streams an answer with a source and a citation, Stop works, and the absent menus/sidebar/side-panel APIs raise no errors — 23/23.
+- Every provider endpoint the extension calls was probed with a deliberately invalid key: Exa `POST /answer` and `GET /websets/v0/teams/me` answer 401; Parallel `POST /v1/responses` and `GET /v1/monitors/stats` answer 401; Brave Answers, its web-search fallback and the key check answer 422. The adapters map those real bodies to their own wording, and a unit test pins each recorded body.
+- A successful provider response with a real key is still unobserved: no credentials exist in this environment, so the streamed-answer path is exercised only against the stand-ins.
 
 ## [0.1.0] - 2026-12-12
 

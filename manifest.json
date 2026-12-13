@@ -28,6 +28,9 @@
     "page": "src/options.html",
     "open_in_tab": true
   },
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; style-src 'self'; img-src 'self' https:; connect-src https://api.exa.ai https://api.parallel.ai https://api.search.brave.com; font-src 'self'"
+  },
   "side_panel": {
     "default_path": "src/sidepanel.html"
   },

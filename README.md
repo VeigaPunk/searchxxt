@@ -16,7 +16,7 @@ Search is a Manifest V3 browser extension that answers a question with a streame
 - Minimum selection length (default 9) below which the context-menu entry stays hidden.
 - **Stop** button that ends the running request.
 - Light and dark themes from `prefers-color-scheme`.
-- Chrome, Edge and Firefox builds from one source tree, with per-store submission bundles, a package validator and a dry-run-first publish tool.
+- Chrome, Edge, Firefox and Firefox for Android builds from one source tree, with per-store submission bundles, a package validator and a dry-run-first publish tool.
 
 ## Install
 
@@ -65,6 +65,10 @@ Chrome 116 or newer is required.
 3. Click **Load Temporary Add-on** and choose `dist/firefox/manifest.json`.
 
 The temporary add-on is removed when Firefox restarts. A permanent install needs an add-on signed by AMO, because Firefox requires signed MV3 extensions: submit `dist/firefox.zip` to AMO and install the signed XPI. The unsigned ZIP in `dist/` is submission input, not a permanent install.
+
+### Firefox for Android
+
+Firefox for Android 142 or newer is supported. The same AMO-signed add-on installs there; Fenix has no sidebar and no context-menu API, so the toolbar button opens the answer in a normal tab and no menu entry is added. This target is exercised end to end on a real Fenix build by `node tools/e2e/android.mjs` (emulator, screenshots and assertions under `tools/e2e/README.md`).
 
 ## Use
 

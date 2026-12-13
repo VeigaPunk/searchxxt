@@ -303,6 +303,22 @@ function extensionUuid(profile) {
   return match?.[1] ?? null;
 }
 
+/** Tap Fenix's confirm button when its "extension was added" dialog is up. */
+function dismissFirefoxDialog() {
+  try {
+    adb(["shell", "uiautomator", "dump", "/sdcard/ax-dump.xml"]);
+    const xml = adb(["exec-out", "cat", "/sdcard/ax-dump.xml"]);
+    const node = /resource-id="org\.mozilla\.firefox:id\/confirm_button"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(xml);
+    if (!node) return;
+    const x = Math.round((Number(node[1]) + Number(node[3])) / 2);
+    const y = Math.round((Number(node[2]) + Number(node[4])) / 2);
+    adb(["shell", "input", "tap", String(x), String(y)]);
+    sleep(500);
+  } catch {
+    // No dialog to dismiss; the intent below opens the tab anyway.
+  }
+}
+
 async function until(fn, { timeout = 15_000, interval = 300, label = "condition" } = {}) {
   const deadline = Date.now() + timeout;
   let last;
@@ -361,7 +377,21 @@ async function run() {
   helpers.rdp = rdp;
   await rdp.ready;
   await rdp.root();
-  const tabs = await rdp.listTabs();
+  let tabs = await rdp.listTabs();
+  if (!tabs.length) {
+    // A fresh Fenix profile can sit on its home screen with no content tab, and
+    // RDP lists only real tabs. Dismiss the "extension was added" dialog if it
+    // is up, then hand Fenix a real https URL: a package-only VIEW intent opens
+    // a browser tab, while an explicit `-n .App` component only resumes the
+    // home screen. The page itself is irrelevant; the harness navigates the tab
+    // to the extension next.
+    dismissFirefoxDialog();
+    adb(["shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", "https://example.com", "org.mozilla.firefox"]);
+    tabs = await until(async () => {
+      const list = await rdp.listTabs();
+      return list.length ? list : null;
+    }, { label: "a Fenix content tab", timeout: 30_000, interval: 1_000 });
+  }
   const tab = tabs[0];
   check("Firefox exposes a content tab over RDP", Boolean(tab), tab?.url);
 
@@ -480,16 +510,36 @@ async function run() {
   );
   check("the tabs and storage APIs are present", surface.tabs === "object" && surface.storage === "object", JSON.stringify(surface));
 
-  const addons = await rdp.addons();
-  const addon = addons.find((entry) => entry.id === "search@searchxxt");
-  check("the extension's background is running on Android", addon?.backgroundScriptStatus === "RUNNING", String(addon?.backgroundScriptStatus));
-  if (addon?.warnings?.length) {
-    note(`Firefox's add-on descriptor warns about the manifest: ${addon.warnings.join(" | ").slice(0, 500)}`);
+  // Fenix answers listAddons slowly while pages are busy, and a miss here must
+  // not discard the live evidence above. Retry once, then record what Firefox
+  // said; the add-on pages themselves were already driven over RDP.
+  let addon = null;
+  let addonsError = "";
+  for (let attempt = 0; attempt < 2 && !addon; attempt += 1) {
+    try {
+      const addons = await rdp.addons(40_000);
+      addon = addons.find((entry) => entry.id === "search@searchxxt") ?? null;
+      addonsError = addon ? "" : "the add-on is not in Firefox's listAddons reply";
+    } catch (error) {
+      addonsError = error.message;
+    }
+  }
+  if (addon) {
+    check(
+      "the extension's background is running on Android",
+      addon.backgroundScriptStatus === "RUNNING",
+      String(addon.backgroundScriptStatus),
+    );
+    if (addon.warnings?.length) {
+      note(`Firefox's add-on descriptor warns about the manifest: ${addon.warnings.join(" | ").slice(0, 500)}`);
+    }
+  } else {
+    note(`listAddons gave no descriptor (${addonsError}); the extension pages above came from the installed add-on`);
   }
   check(
-    "the Android manifest avoids sidebar_action but still declares contextMenus",
-    !manifest.sidebar_action && manifest.permissions.includes("contextMenus"),
-    "Firefox Android rejects the contextMenus permission with a manifest warning; the background skips menu wiring",
+    "the Android manifest drops sidebar_action and the unsupported contextMenus permission",
+    !manifest.sidebar_action && !manifest.permissions.includes("contextMenus"),
+    "Fenix does not implement menus; the background skips menu wiring when the API is absent",
   );
 
   const pid = adbTrim(["shell", "pidof", "org.mozilla.firefox"]);

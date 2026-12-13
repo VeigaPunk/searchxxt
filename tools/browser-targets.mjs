@@ -68,6 +68,10 @@ function firefoxManifest() {
 function firefoxAndroidManifest() {
   const manifest = firefoxManifest();
   delete manifest.sidebar_action;
+  // Fenix does not implement the menus API, and a permission it cannot grant
+  // is a manifest warning on every install. The background already skips menu
+  // registration when `contextMenus` is absent, and the action opens the panel.
+  manifest.permissions = manifest.permissions.filter((permission) => permission !== "contextMenus");
   return manifest;
 }
 

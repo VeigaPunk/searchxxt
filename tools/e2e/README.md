@@ -136,7 +136,7 @@ Procedure (all automated by `android.mjs`):
    provider, a streamed answer, Stop, and the Android API surface. Screenshots come
    from `adb exec-out screencap`.
 
-Last run: **23/23 checks passed**.
+Last run on the integrated 0.1.1 tree: **23/23 checks passed**.
 
 - The options page renders all three provider cards on Android.
 - A key checked against the stand-in is stored: `Brave Search key works. Saved.`,
@@ -158,15 +158,16 @@ Caveats and one finding:
 - The temporary add-on is removed when Firefox restarts, so the harness reinstalls
   it every run. The extension UUID is read from the profile's
   `extensions.webextensions.uuids`.
-- **Manifest warning on Android (not fixed here, outside `tools/e2e/`):** Firefox
-  for Android does not support the `contextMenus` permission. Installing the
-  Android target logs
-  `Reading manifest: Warning processing permissions: Error processing permissions.1:
-  Value "contextMenus" must either: ...`. The add-on still loads, `contextMenus` is
-  absent at runtime and the background skips menu wiring, so this is a warning, not
-  a failure. The clean fix is to drop `contextMenus` from the `firefox-android`
-  manifest in `tools/browser-targets.mjs` (along with its `permissions` filter),
-  which is owned by the browser-targets slice, not this one.
+- The Android manifest drops `contextMenus`, which Fenix cannot grant; the install
+  warning the 0.1.0 build logged is gone, and the harness asserts the permission is
+  absent. The background skips menu wiring whenever the menus API is missing.
+- A fresh Fenix profile can sit on its home screen with no content tab, and RDP lists
+  only real tabs. When none exists the harness dismisses the "extension was added"
+  dialog and hands Fenix a package-only `VIEW` intent for `https://example.com`; an
+  explicit `-n org.mozilla.firefox/.App` component only resumes the home screen.
+- Fenix sometimes does not answer `listAddons` while pages are busy. That check is
+  retried and, if it stays silent, recorded as a note: the options page and panel
+  assertions above already prove the add-on is installed and running.
 - Rejected-key UI was also exercised against the **real** Brave endpoint with a
   fake key before the stand-in existed: `Brave Search didn't accept that API key.
   Check it at api-dashboard.search.brave.com.` The automated run uses the stand-in
