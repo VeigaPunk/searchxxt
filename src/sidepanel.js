@@ -279,13 +279,16 @@ async function startAsk(query, runner) {
     const needsSettings = failure.kind === "unauthorized" || failure.kind === "out_of_credits";
     // Auth and credit failures need a settings change, not a retry; the rest
     // (network, server, rate limit, unknown) are worth retrying in place.
-    // Providers sanitize their own bodies; this is the backstop that keeps the
-    // key out of any message, including an unexpected exception's.
-    showNotice(
-      sanitizeDetail(failure.message, { max: 400, secrets: [runner.apiKey] }) ||
-        "Something went wrong. Try again.",
-      { settings: needsSettings, retry: !needsSettings },
-    );
+    // A provider's SearchError is already sanitized; an exception the provider
+    // did not shape is not, so only that path needs the key redacted.
+    const message =
+      error instanceof SearchError
+        ? sanitizeDetail(failure.message, { max: 400 })
+        : sanitizeDetail(failure.message, { max: 400, secrets: [runner.apiKey] });
+    showNotice(message || "Something went wrong. Try again.", {
+      settings: needsSettings,
+      retry: !needsSettings,
+    });
   } finally {
     if (activeRun === controller) {
       activeRun = null;

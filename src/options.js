@@ -250,12 +250,15 @@ async function handleCheck(row) {
   } catch (error) {
     setBusy(row, false);
     row.input.setAttribute("aria-invalid", "true");
+    // A provider's SearchError is already sanitized and key-free; an unexpected
+    // exception is not, so only that path needs the key redacted.
+    const message =
+      error instanceof SearchError
+        ? sanitizeDetail(error.message, { max: 400 })
+        : sanitizeDetail(error?.message, { max: 400, secrets: [apiKey] });
     setStatus(
       row.status,
-      sanitizeDetail(
-        error instanceof SearchError ? error.message : "The check failed. Check your connection and try again.",
-        { max: 400, secrets: [apiKey] },
-      ) || "The check failed. Check your connection and try again.",
+      message || "The check failed. Check your connection and try again.",
       "error",
     );
     return;
