@@ -77,6 +77,39 @@ The Edge description is generated separately from the Chrome/AMO copy: it says "
 
 Our Firefox declaration is `required: ["authenticationInfo", "searchTerms", "websiteContent"]`: the provider API key, the typed question, and the highlighted page text are transmitted to the provider the user selected. `none` would be false.
 
+## Apple App Store (Safari web extension, macOS and iOS)
+
+Checked 2026-12-13 against Apple's own documentation and MDN's browser-compat-data (`main`).
+
+| Item | Requirement | Source |
+| --- | --- | --- |
+| Packaging without a Mac | App Store Connect's Safari Web Extension Packager: create the app record, then Users and Access → Xcode Cloud → Safari Web Extension Packager → Upload the full extension contents (manifest at the root). It assembles the app; builds go to TestFlight and App Review. Compute comes out of the membership's 25 Xcode Cloud hours a month | <https://developer.apple.com/documentation/safariservices/packaging-and-distributing-safari-web-extensions-with-app-store-connect> |
+| Account | Apple Developer Program membership required; the app record is created by the Account Holder, an Admin or an App Manager | same page; <https://developer.apple.com/programs/enroll/> |
+| Platforms | macOS, iOS, or both; the iOS app also runs on iPadOS and visionOS | same page |
+| New app record | Platforms, name, primary language, bundle ID (reverse-DNS, unique, fixed after the first build), SKU (letters, digits, `-` `.` `_`, fixed), user access | <https://developer.apple.com/help/app-store-connect/create-an-app-record/add-a-new-app>, <https://developer.apple.com/help/app-store-connect/reference/app-information/app-information> |
+| Name / subtitle | Name 2–30 characters; subtitle ≤ 30 | <https://developer.apple.com/help/app-store-connect/reference/app-information/app-information> |
+| Version page | Promotional text ≤ 170, description ≤ 4,000 plain text, keywords ≤ 100 bytes (each > 2 characters, no other apps' or companies' names), support URL, optional marketing URL, copyright "year owner", review notes ≤ 4,000 bytes | <https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information> |
+| Screenshots | 1–10 per device size, PNG/JPEG, no alpha. Required: iPhone with Dynamic Island, medium display (1206×2622 or 1179×2556 portrait); iPad 13-inch if the app runs on iPad (2064×2752 or 2048×2732); Mac 16:10 (1280×800, 1440×900, 2560×1600 or 2880×1800) | <https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications> |
+| App privacy | Privacy policy URL required; data-collection answers at the app level. "Collect" means transmitting data off the device so the developer or its third-party partners (code added to the app) can access it longer than needed to service the request | <https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy>, <https://developer.apple.com/app-store/app-privacy-details/> |
+| Age rating | Questionnaire required; an unrated app cannot be published on the App Store | <https://developer.apple.com/help/app-store-connect/manage-app-information/set-an-app-age-rating> |
+| Export compliance | Answered per build when the app uses encryption; standard OS-provided HTTPS qualifies for the exemption | <https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance> |
+
+Safari support for what this extension uses (MDN browser-compat-data; Apple's compatibility notes at <https://developer.apple.com/documentation/safariservices/assessing-your-safari-web-extension-s-browser-compatibility>):
+
+| Key or API | macOS Safari | iOS Safari | What the Safari build does |
+| --- | --- | --- | --- |
+| `side_panel` / `sidePanel` | No (webkit.org/b/276833) | No | Not shipped; the panel page is `action.default_popup` |
+| `sidebar_action` | No | No | Not shipped |
+| `contextMenus` / `menus` | 14 | No | Kept; iOS ignores it, and the popup reads the page selection instead |
+| `storage.local`, `storage.onChanged` | 14 | 15 | Used |
+| `storage.session` | 16.4 | 16.4 | Used; sets the 16.4 minimum |
+| `storage.local.setAccessLevel` | 27.2 (session only from 17.1) | 27.2 | Used when present |
+| `options_ui` | 14, always in a tab | 15, always in a tab | Used |
+| `background.service_worker` / `type: module` | 15.4 / 16.4 | 15.4 / 16.4 | Used; `browser_specific_settings.safari.strict_min_version` is 16.4 |
+| `host_permissions` | 15.4 | 15.4 | Used; the user grants site access in Safari settings |
+| `action.default_popup`, `action.openPopup` | 15.4, 16 | 15.4, 16 | The popup is the panel; a context-menu click opens it, or the page in a tab |
+| Streaming `fetch` | WebKit streams response bodies; this extension fetches from the panel page, not the service worker | same | Verified in WebKit by `tools/e2e/safari-webkit.mjs` |
+
 ## Publishing APIs
 
 | Store | Current API | Authentication | Source |
@@ -98,6 +131,7 @@ Uploads never publish by themselves: Chrome needs `:publish`, Edge needs `POST .
 | `icons/icon128.png` (96 px artwork in 128 px) | `npm run screenshots` | exact pixel size |
 | `icons/icon{16,32,48,96}.png` (full-bleed) | `npm run screenshots` (32/96 derived from the full-bleed master) | declared sizes in the package validator |
 | `store/icon-master-128.png` (full-bleed master) | `npm run screenshots` copies it forward; used for the Edge/AMO icon upload | exact pixel size |
+| `store/screenshots/safari/*.png` (iPhone 1206×2622, iPad 2064×2752, Mac 2880×1800; opaque) | `node tools/e2e/safari-webkit.mjs --store` (Playwright WebKit, after `node tools/build.mjs --target safari`) | exact pixel size and no alpha in the script, again in `validate-packages.mjs` |
 | `store/listing.md` | `npm run listing` from `store/listing.json` | `npm run release` fails on drift |
 | `dist/submission/<store>/` | `npm run release` | `tools/validate-packages.mjs` |
 
