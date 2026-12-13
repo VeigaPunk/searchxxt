@@ -41,6 +41,15 @@ const CITATION_NO_TITLE = {
   author: null,
   text: "   ",
 };
+// The body captured from POST https://api.exa.ai/answer with a fake key (HTTP 401, 2026-12-12).
+const REAL_401_BODY =
+  '{"requestId":"628f0dafbd8b37f62dfd30b183d9eb5f","error":"Invalid API key. Provide a valid key using \'Authorization: Bearer <key>\' or \'x-api-key: <key>\'. Create a key at https://dashboard.exa.ai/api-keys","tag":"INVALID_API_KEY"}';
+const LEAK_KEY = "sk-exa-leak-0f4c8a2e";
+const LEAK_BODY = JSON.stringify({
+  requestId: "req-leak",
+  error: `Invalid query for key ${LEAK_KEY}`,
+  tag: "BAD_REQUEST",
+});
 const SOURCE_NO_TITLE = {
   url: "https://example.com/untitled",
   title: "https://example.com/untitled",
@@ -99,17 +108,26 @@ function stubFetch(response) {
 }
 
 /** Starts an ask against [response]; [events] collects every emitted event. */
-function startAsk(response, { onEvent, signal } = {}) {
+function startAsk(response, { onEvent, signal, apiKey = "test-key" } = {}) {
   const events = [];
   const { calls, fetchImpl } = stubFetch(response);
   const promise = streamAsk({
     query: "What is Exa?",
-    apiKey: "test-key",
+    apiKey,
     signal,
     onEvent: onEvent ?? ((event) => events.push(event)),
     fetchImpl,
   });
   return { promise, events, calls };
+}
+
+/** The key, and every 8-character run inside it, must be absent from what the user reads. */
+function assertHidesKey(message, key) {
+  assert.ok(!message.includes(key), `message echoes the API key: ${message}`);
+  for (let start = 0; start + 8 <= key.length; start += 1) {
+    const fragment = key.slice(start, start + 8);
+    assert.ok(!message.includes(fragment), `message echoes key fragment ${fragment}: ${message}`);
+  }
 }
 
 async function failureOf(promise) {
@@ -274,7 +292,7 @@ test("in-stream ERROR chunks map like the app", async () => {
       code: 402,
       message: "The team is out of credits",
       kind: "out_of_credits",
-      text: "The team is out of credits",
+      text: "Your Exa account is out of credits. Add credits and try again.",
     },
     {
       code: 402,
@@ -282,7 +300,12 @@ test("in-stream ERROR chunks map like the app", async () => {
       kind: "out_of_credits",
       text: "Your Exa account is out of credits. Add credits and try again.",
     },
-    { code: 429, message: "Slow down", kind: "rate_limited", text: "Slow down" },
+    {
+      code: 429,
+      message: "Slow down",
+      kind: "rate_limited",
+      text: "Exa is rate-limiting requests. Try again in a moment.",
+    },
     {
       code: 429,
       message: undefined,
@@ -293,7 +316,7 @@ test("in-stream ERROR chunks map like the app", async () => {
       code: 500,
       message: "Upstream model failed",
       kind: "server",
-      text: "Upstream model failed",
+      text: "Exa had a server error. Try again in a moment. Upstream model failed",
     },
     {
       code: 503,
@@ -301,7 +324,12 @@ test("in-stream ERROR chunks map like the app", async () => {
       kind: "server",
       text: "Exa had a server error. Try again in a moment.",
     },
-    { code: 418, message: "Teapot", kind: "unknown", text: "Teapot" },
+    {
+      code: 418,
+      message: "Teapot",
+      kind: "unknown",
+      text: "Something went wrong talking to Exa. Teapot",
+    },
     {
       code: 418,
       message: undefined,
@@ -327,7 +355,7 @@ test("HTTP failures map to user-facing errors", async () => {
   const cases = [
     {
       status: 401,
-      body: '{"requestId":"r","error":"Invalid API key","tag":"INVALID_API_KEY"}',
+      body: REAL_401_BODY,
       kind: "unauthorized",
       message: "Your Exa API key was rejected. Check it in Settings.",
     },
@@ -359,13 +387,13 @@ test("HTTP failures map to user-facing errors", async () => {
       status: 418,
       body: '{"requestId":"r","error":"  I am a teapot  ","tag":"ERROR"}',
       kind: "unknown",
-      message: "I am a teapot",
+      message: "Something went wrong talking to Exa. I am a teapot",
     },
     {
       status: 400,
       body: '{"requestId":"r","error":"Query is too weird","tag":"BAD_REQUEST"}',
       kind: "unknown",
-      message: "Query is too weird",
+      message: "Something went wrong talking to Exa. Query is too weird",
     },
     {
       status: 400,
@@ -383,7 +411,7 @@ test("HTTP failures map to user-facing errors", async () => {
       status: 400,
       body: JSON.stringify({ error: "e".repeat(500) }),
       kind: "unknown",
-      message: "e".repeat(200),
+      message: `Something went wrong talking to Exa. ${"e".repeat(200)}`,
     },
   ];
 
@@ -399,6 +427,40 @@ test("HTTP failures map to user-facing errors", async () => {
     assertSearchError(error, item.kind, item.message);
     assert.deepEqual(events, [{ type: "status", message: "Searching the web" }]);
   }
+});
+
+test("a 401 with the recorded body is the fixed rejection sentence, not provider text", async () => {
+  const { promise, events } = startAsk(new Response(REAL_401_BODY, { status: 401 }));
+  const error = await failureOf(promise);
+
+  assertSearchError(error, "unauthorized", "Your Exa API key was rejected. Check it in Settings.");
+  assert.ok(!error.message.includes("Invalid API key"));
+  assert.deepEqual(events, [{ type: "status", message: "Searching the web" }]);
+});
+
+test("an unknown status shows our sentence plus a short detail without the API key", async () => {
+  const { promise } = startAsk(new Response(LEAK_BODY, { status: 400 }), { apiKey: LEAK_KEY });
+  const error = await failureOf(promise);
+
+  assertSearchError(
+    error,
+    "unknown",
+    "Something went wrong talking to Exa. Invalid query for key [redacted]",
+  );
+  assertHidesKey(error.message, LEAK_KEY);
+});
+
+test("an unknown in-stream error detail is sanitized and hides the API key", async () => {
+  const body = sseBody(textChunk("partial"), errorChunk(418, `Teapot for ${LEAK_KEY}`));
+  const { promise } = startAsk(streamResponse(body), { apiKey: LEAK_KEY });
+  const error = await failureOf(promise);
+
+  assertSearchError(
+    error,
+    "unknown",
+    "Something went wrong talking to Exa. Teapot for [redacted]",
+  );
+  assertHidesKey(error.message, LEAK_KEY);
 });
 
 test("a stream without text fails instead of completing", async () => {
@@ -556,7 +618,7 @@ test("checkKey rejects the keys the API refuses", async () => {
   const rejected = await failureOf(
     checkKey({
       apiKey: "exa-key",
-      fetchImpl: async () => new Response("{}", { status: 401 }),
+      fetchImpl: async () => new Response(REAL_401_BODY, { status: 401 }),
     }),
   );
   assertSearchError(

@@ -3,6 +3,14 @@
 
 import { DEFAULT_MIN_SELECTION, MIN_SELECTION_CEILING, MIN_SELECTION_FLOOR } from "./storage.js";
 
+/**
+ * Soft hyphen, zero-width and bidi format characters. A page can hide text
+ * inside a selection with them, and copied answer text should not carry them.
+ */
+const INVISIBLE_CHARACTERS =
+  /[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
+const WHITESPACE = /\s+/g;
+
 /** The selection a page reports: its text, and whether the right-click landed on it. */
 export const SELECTION_CONTEXT = Object.freeze({
   DOCUMENT: "document",
@@ -11,11 +19,21 @@ export const SELECTION_CONTEXT = Object.freeze({
 });
 
 /**
- * Collapses whitespace and trims, which is what the threshold counts. A selection
- * that is only whitespace counts as empty.
+ * Removes invisible format characters and collapses whitespace, which is what
+ * the threshold counts. The page's content script applies the same cleaning
+ * before it reports a selection, so a captured selection and the raw
+ * `info.selectionText` agree.
  */
+export function cleanSelectionText(text) {
+  return String(text ?? "")
+    .replace(INVISIBLE_CHARACTERS, "")
+    .replace(WHITESPACE, " ")
+    .trim();
+}
+
+/** Backwards-compatible name for [cleanSelectionText]. */
 export function normalizeSelection(text) {
-  return String(text ?? "").replace(/\s+/g, " ").trim();
+  return cleanSelectionText(text);
 }
 
 /**

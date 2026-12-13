@@ -5,6 +5,7 @@
 import { PROVIDERS, PROVIDER_IDS, SearchError, keyPreview } from "./lib/contract.js";
 import { configuredProviders, createSettingsStore } from "./lib/storage.js";
 import { providerModule } from "./providers/index.js";
+import { sanitizeDetail } from "./lib/errors.js";
 
 const store = createSettingsStore(chrome.storage.local);
 
@@ -249,9 +250,15 @@ async function handleCheck(row) {
   } catch (error) {
     setBusy(row, false);
     row.input.setAttribute("aria-invalid", "true");
+    // A provider's SearchError is already sanitized and key-free; an unexpected
+    // exception is not, so only that path needs the key redacted.
+    const message =
+      error instanceof SearchError
+        ? sanitizeDetail(error.message, { max: 400 })
+        : sanitizeDetail(error?.message, { max: 400, secrets: [apiKey] });
     setStatus(
       row.status,
-      error instanceof SearchError ? error.message : "The check failed. Check your connection and try again.",
+      message || "The check failed. Check your connection and try again.",
       "error",
     );
     return;

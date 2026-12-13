@@ -3,6 +3,7 @@
 // language directives, focus tools, history or related questions.
 
 import { EVENT, SearchError, assertPrintableKey, isAbort } from "../lib/contract.js";
+import { withDetail } from "../lib/errors.js";
 import { providerFetch, readErrorText } from "../lib/http.js";
 import { readSse } from "../lib/sse.js";
 import { applyCitations, pageSource } from "../lib/citations.js";
@@ -12,7 +13,6 @@ export const id = "parallel";
 const RESPONSES_URL = "https://api.parallel.ai/v1/responses";
 const MONITORS_URL = "https://api.parallel.ai/v1/monitors/stats";
 const MAX_QUERY_LENGTH = 4000;
-const MAX_ERROR_LENGTH = 200;
 
 const STATUS_SEARCHING = "Searching the web";
 const STATUS_WRITING = "Writing the answer";
@@ -67,10 +67,10 @@ export async function streamAsk({ query, apiKey, signal, onEvent, fetchImpl } = 
     const request = requestFor(query, apiKey);
     const init = signal === undefined ? request.init : { ...request.init, signal };
     const response = await providerFetch(fetchImpl ?? globalThis.fetch, request.url, init, "Parallel");
-    if (!response.ok) throw await httpFailure(response);
+    if (!response.ok) throw await httpFailure(response, apiKey);
     const state = newAnswerState();
     try {
-      await readSse(response, (payload) => handleAnswerPayload(payload, state, emitter));
+      await readSse(response, (payload) => handleAnswerPayload(payload, state, emitter, apiKey));
     } catch (error) {
       if (isAbort(error) || error instanceof SearchError) throw error;
       throw new SearchError("network", NETWORK_MESSAGE);
@@ -145,7 +145,7 @@ function createEmitter(onEvent) {
   };
 }
 
-function handleAnswerPayload(payload, state, emitter) {
+function handleAnswerPayload(payload, state, emitter, apiKey) {
   if (!payload || payload === "[DONE]" || !payload.trim()) return;
   const event = parseObject(payload);
   if (!event) return;
@@ -207,7 +207,7 @@ function handleAnswerPayload(payload, state, emitter) {
     case "response.failed": {
       const response = isObject(event.response) ? event.response : null;
       const error = response && isObject(response.error) ? response.error : null;
-      throw streamFailure(primitiveText(error?.code), nonBlank(error?.message));
+      throw streamFailure(primitiveText(error?.code), nonBlank(error?.message), apiKey);
     }
 
     case "error": {
@@ -215,6 +215,7 @@ function handleAnswerPayload(payload, state, emitter) {
       throw streamFailure(
         primitiveText(event.code) ?? primitiveText(nested?.code),
         nonBlank(event.message) ?? nonBlank(nested?.message),
+        apiKey,
       );
     }
 
@@ -358,9 +359,8 @@ function flushAnswer(state, emitter) {
   state.emittedSources = cited.sources;
 }
 
-function streamFailure(code, message) {
+function streamFailure(code, message, apiKey) {
   const normalized = typeof code === "string" ? code.toLowerCase() : "";
-  const serverMessage = typeof message === "string" ? message.trim().slice(0, MAX_ERROR_LENGTH) : "";
   if (normalized.includes("429") || normalized.includes("rate_limit")) {
     return new SearchError("rate_limited", RATE_LIMITED_MESSAGE);
   }
@@ -376,12 +376,10 @@ function streamFailure(code, message) {
   if (normalized === "401" || normalized.includes("invalid_api_key")) {
     return new SearchError("unauthorized", UNAUTHORIZED_MESSAGE);
   }
-  return serverMessage
-    ? new SearchError("server", `Parallel could not finish this answer: ${serverMessage}`)
-    : new SearchError("server", SERVER_MESSAGE);
+  return new SearchError("server", withDetail(SERVER_MESSAGE, message, { secrets: [apiKey] }));
 }
 
-async function httpFailure(response) {
+async function httpFailure(response, apiKey) {
   const body = await readErrorText(response);
   switch (response.status) {
     case 401:
@@ -398,18 +396,17 @@ async function httpFailure(response) {
   if (response.status >= 500 && response.status <= 599) {
     return new SearchError("server", SERVER_MESSAGE);
   }
-  const message = parseErrorMessage(body);
-  return message
-    ? new SearchError("unknown", `Parallel rejected the request: ${message}`)
-    : new SearchError("unknown", UNKNOWN_MESSAGE);
+  return new SearchError(
+    "unknown",
+    withDetail(UNKNOWN_MESSAGE, parseErrorMessage(body), { secrets: [apiKey] }),
+  );
 }
 
 function parseErrorMessage(body) {
   const root = parseObject(body);
   if (!root) return null;
   const nested = isObject(root.error) ? root.error : null;
-  const message = nonBlank(nested?.message) ?? nonBlank(root.message) ?? nonBlank(root.error);
-  return message ? message.slice(0, MAX_ERROR_LENGTH) : null;
+  return nonBlank(nested?.message) ?? nonBlank(root.message) ?? nonBlank(root.error);
 }
 
 function parseObject(text) {

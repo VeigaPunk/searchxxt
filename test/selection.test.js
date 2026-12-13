@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  cleanSelectionText,
   normalizeSelection,
   resolveMinimum,
   shouldShowMenu,
@@ -14,6 +15,23 @@ test("normalizeSelection collapses whitespace, trims, and stringifies", () => {
   assert.equal(normalizeSelection(null), "");
   assert.equal(normalizeSelection(undefined), "");
   assert.equal(normalizeSelection(42), "42");
+});
+
+test("cleanSelectionText strips zero-width, bidi and soft-hyphen characters", () => {
+  assert.equal(cleanSelectionText("soft\u00ADhyphen"), "softhyphen");
+  assert.equal(cleanSelectionText("a\u200Bb\u200Cc\u200Dd\u200Ee\u200Ff"), "abcdef");
+  assert.equal(cleanSelectionText("x\u202Ay\u202Bz\u202Cw\u202Dv\u202Eu"), "xyzwvu");
+  assert.equal(cleanSelectionText("\u2061a\u2062b\u2063c\u2064d\u2066e\u2067f\u2068g\u2069h"), "abcdefgh");
+  assert.equal(cleanSelectionText("one\uFEFFtwo"), "onetwo");
+});
+
+test("the menu threshold counts the cleaned text, not the raw selection", () => {
+  // Eight visible characters and four invisible ones: the raw length is twelve.
+  const text = "12345678\u200B\u202E\uFEFF\u00AD";
+  assert.equal(text.length, 12);
+  assert.equal(normalizeSelection(text).length, 8);
+  assert.equal(shouldShowMenu({ text, context: "document" }, 9), false);
+  assert.equal(shouldShowMenu({ text: `${text}9`, context: "document" }, 9), true);
 });
 
 test("resolveMinimum defaults to nine for non-numbers", () => {

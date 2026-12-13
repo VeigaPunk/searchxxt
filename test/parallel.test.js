@@ -13,6 +13,10 @@ const BASE_INSTRUCTIONS =
   "Use short paragraphs; use headings and lists only when they make the answer easier to scan. " +
   "Do not write citation markers or a list of sources; citations are attached separately.";
 
+// The recorded rejection body: platform.parallel.ai answers a bad key with code 16.
+const REAL_401_BODY = JSON.stringify({ code: 16, message: "Invalid API key (C.1)" });
+const LEAK_KEY = "sk-parallel-leak-9f3a2b1c";
+
 function sseEvent(type, payload = {}) {
   return `event: ${type}\ndata: ${JSON.stringify({ type, sequence_number: 0, ...payload })}\n\n`;
 }
@@ -40,13 +44,13 @@ function textDone(text) {
   return sseEvent("response.output_text.done", { item_id: "msg_1", text });
 }
 
-async function collect({ response, fetchImpl, signal } = {}) {
+async function collect({ response, fetchImpl, signal, apiKey = "test-key" } = {}) {
   const events = [];
   let error = null;
   try {
     await streamAsk({
       query: "What is Parallel?",
-      apiKey: "test-key",
+      apiKey,
       signal,
       onEvent: (event) => {
         events.push(event);
@@ -63,6 +67,15 @@ function expectSearchError(error, kind, message) {
   assert.ok(error instanceof SearchError, `expected a SearchError, got ${error}`);
   assert.equal(error.kind, kind);
   assert.equal(error.message, message);
+}
+
+/** The key, and every 8-character run inside it, must be absent from what the user reads. */
+function expectNoKeyLeak(message, key) {
+  assert.ok(!message.includes(key), `message echoes the API key: ${message}`);
+  for (let start = 0; start + 8 <= key.length; start += 1) {
+    const fragment = key.slice(start, start + 8);
+    assert.ok(!message.includes(fragment), `message echoes key fragment ${fragment}: ${message}`);
+  }
 }
 
 test("the recorded event stream emits ordered statuses, sources and cited text", async () => {
@@ -235,7 +248,7 @@ test("in-stream failures map to the documented errors after flushing prior text"
         },
       }),
       kind: "server",
-      message: "Parallel could not finish this answer: The research failed",
+      message: "Parallel had a server error. Try again in a moment. The research failed",
     },
     {
       name: "response.failed insufficient quota",
@@ -280,34 +293,39 @@ test("HTTP failures map to the documented kinds and messages", async () => {
   const scenarios = [
     {
       status: 401,
+      body: REAL_401_BODY,
       kind: "unauthorized",
       message: "Your Parallel API key was rejected. Check it in Settings.",
     },
     {
       status: 402,
+      body: JSON.stringify({ error: { message: "boom" } }),
       kind: "out_of_credits",
       message:
         "Your Parallel account is out of credits. Add credits at platform.parallel.ai and try again.",
     },
     {
       status: 429,
+      body: JSON.stringify({ error: { message: "boom" } }),
       kind: "rate_limited",
       message: "Parallel is rate-limiting requests. Try again in a moment.",
     },
     {
       status: 500,
+      body: JSON.stringify({ error: { message: "boom" } }),
       kind: "server",
       message: "Parallel had a server error. Try again in a moment.",
     },
     {
       status: 418,
+      body: JSON.stringify({ error: { message: "boom" } }),
       kind: "unknown",
-      message: "Parallel rejected the request: boom",
+      message: "Something went wrong talking to Parallel. boom",
     },
   ];
 
   for (const scenario of scenarios) {
-    const response = new Response(JSON.stringify({ error: { message: "boom" } }), {
+    const response = new Response(scenario.body, {
       status: scenario.status,
       headers: { "content-type": "application/json" },
     });
@@ -316,6 +334,43 @@ test("HTTP failures map to the documented kinds and messages", async () => {
     expectSearchError(error, scenario.kind, scenario.message);
     assert.deepEqual(events, [SEARCHING]);
   }
+});
+
+test("a rejected request hides the API key the provider echoes", async () => {
+  const response = new Response(
+    JSON.stringify({ error: { message: `invalid request for key ${LEAK_KEY}` } }),
+    { status: 400, headers: { "content-type": "application/json" } },
+  );
+
+  const { error } = await collect({ response, apiKey: LEAK_KEY });
+
+  expectSearchError(
+    error,
+    "unknown",
+    "Something went wrong talking to Parallel. invalid request for key [redacted]",
+  );
+  expectNoKeyLeak(error.message, LEAK_KEY);
+});
+
+test("an in-stream failure hides the API key the provider echoes", async () => {
+  const response = sseResponse([
+    messageAdded(),
+    sseEvent("response.failed", {
+      response: {
+        status: "failed",
+        error: { code: "server_error", message: `research failed for ${LEAK_KEY}` },
+      },
+    }),
+  ]);
+
+  const { error } = await collect({ response, apiKey: LEAK_KEY });
+
+  expectSearchError(
+    error,
+    "server",
+    "Parallel had a server error. Try again in a moment. research failed for [redacted]",
+  );
+  expectNoKeyLeak(error.message, LEAK_KEY);
 });
 
 test("a non-JSON error body falls back to the generic message", async () => {
@@ -420,7 +475,7 @@ test("checkKey accepts any answer other than 401", async () => {
 });
 
 test("checkKey rejects a 401 with its own message", async () => {
-  const fetchImpl = async () => new Response("{}", { status: 401 });
+  const fetchImpl = async () => new Response(REAL_401_BODY, { status: 401 });
 
   await assert.rejects(
     checkKey({ apiKey: "test-key", fetchImpl }),

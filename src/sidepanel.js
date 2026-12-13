@@ -14,6 +14,11 @@ import { api } from "./lib/browser-api.js";
 import { PENDING_QUERY_KEY } from "./lib/session.js";
 import { providerLabel, providerModule } from "./providers/index.js";
 import { renderAnswer } from "./lib/render.js";
+import { sanitizeDetail } from "./lib/errors.js";
+import { presentSource } from "./lib/sources.js";
+
+/** Local placeholder shown when a provider's favicon cannot be loaded. */
+const FAVICON_PLACEHOLDER = "src/assets/favicon-placeholder.svg";
 
 const store = createSettingsStore(api.storage.local);
 
@@ -99,39 +104,19 @@ function renderAnswerNow() {
   renderAnswer(elements.answer, markdown, sources);
 }
 
-function displayDomain(value) {
+function faviconPlaceholderUrl() {
   try {
-    return new URL(String(value ?? "")).hostname;
+    return api.runtime.getURL(FAVICON_PLACEHOLDER);
   } catch {
-    return String(value ?? "");
-  }
-}
-
-function sourceHref(value) {
-  const href = String(value ?? "").trim();
-  if (!href) return null;
-  try {
-    const parsed = new URL(href);
-    return parsed.protocol === "http:" || parsed.protocol === "https:" ? href : null;
-  } catch {
-    return null;
-  }
-}
-
-/** A favicon is loaded from the network, so only an https URL is accepted. */
-function faviconHref(value) {
-  const href = String(value ?? "").trim();
-  if (!href) return null;
-  try {
-    return new URL(href).protocol === "https:" ? href : null;
-  } catch {
-    return null;
+    return FAVICON_PLACEHOLDER;
   }
 }
 
 function renderSources() {
   const fragment = document.createDocumentFragment();
+  const placeholder = faviconPlaceholderUrl();
   sources.forEach((source, index) => {
+    const shown = presentSource(source);
     const item = document.createElement("li");
     item.id = `source-${index + 1}`;
 
@@ -140,33 +125,42 @@ function renderSources() {
     number.textContent = String(index + 1);
     item.append(number);
 
-    const faviconUrl = faviconHref(source?.favicon);
-    if (faviconUrl) {
+    if (shown.favicon) {
       const favicon = document.createElement("img");
       favicon.className = "source-favicon";
-      favicon.src = faviconUrl;
+      favicon.src = shown.favicon;
       favicon.alt = "";
       favicon.referrerPolicy = "no-referrer";
-      favicon.addEventListener("error", () => favicon.remove());
+      favicon.loading = "lazy";
+      favicon.decoding = "async";
+      // A broken or blocked favicon becomes the extension's own placeholder,
+      // never a second fetch of the provider's URL.
+      favicon.addEventListener(
+        "error",
+        () => {
+          if (favicon.src !== placeholder) favicon.src = placeholder;
+        },
+        { once: true },
+      );
       item.append(favicon);
     }
 
     const text = document.createElement("div");
     text.className = "source-text";
 
-    const href = sourceHref(source?.url);
-    const title = document.createElement(href ? "a" : "span");
+    const title = document.createElement(shown.url ? "a" : "span");
     title.className = "source-title";
-    title.textContent = String(source?.title || source?.url || "");
-    if (href) {
-      title.href = href;
+    title.textContent = shown.title;
+    if (shown.url) {
+      title.href = shown.url;
       title.target = "_blank";
       title.rel = "noopener noreferrer";
+      title.referrerPolicy = "no-referrer";
     }
 
     const domain = document.createElement("span");
     domain.className = "source-domain";
-    domain.textContent = displayDomain(source?.url);
+    domain.textContent = shown.host;
 
     text.append(title, domain);
     item.append(text);
@@ -200,7 +194,8 @@ function flushRender() {
 function handleEvent(event) {
   if (!event || typeof event.type !== "string") return;
   if (event.type === EVENT.STATUS) {
-    elements.status.textContent = String(event.message ?? "");
+    // A provider chooses this line (it may quote the search query); keep it plain text.
+    elements.status.textContent = sanitizeDetail(event.message, { max: 200 });
     return;
   }
   if (event.type === EVENT.TEXT) {
@@ -284,7 +279,16 @@ async function startAsk(query, runner) {
     const needsSettings = failure.kind === "unauthorized" || failure.kind === "out_of_credits";
     // Auth and credit failures need a settings change, not a retry; the rest
     // (network, server, rate limit, unknown) are worth retrying in place.
-    showNotice(failure.message, { settings: needsSettings, retry: !needsSettings });
+    // A provider's SearchError is already sanitized; an exception the provider
+    // did not shape is not, so only that path needs the key redacted.
+    const message =
+      error instanceof SearchError
+        ? sanitizeDetail(failure.message, { max: 400 })
+        : sanitizeDetail(failure.message, { max: 400, secrets: [runner.apiKey] });
+    showNotice(message || "Something went wrong. Try again.", {
+      settings: needsSettings,
+      retry: !needsSettings,
+    });
   } finally {
     if (activeRun === controller) {
       activeRun = null;
