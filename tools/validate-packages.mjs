@@ -13,7 +13,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { manifestPaths } from "./build.mjs";
-import { pngSize } from "./png.mjs";
+import { pngHasAlpha, pngSize } from "./png.mjs";
 import { readZip } from "./zip.mjs";
 import { STORE_LIMITS, STORE_NAMES, bundleListing, loadListing, validateListing } from "./store-listing.mjs";
 export const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -123,6 +123,20 @@ function checkManifestRules(manifest, target, errors, warnings) {
     if (!manifest.sidebar_action?.default_icon) {
       warnings.push("firefox: sidebar_action.default_icon is missing; Firefox will use a generic icon");
     }
+  } else if (target === "safari") {
+    if (manifest.sidebar_action) fail(errors, "safari: sidebar_action is Firefox-only");
+    if (manifest.side_panel) fail(errors, "safari: Safari has no side panel; side_panel must not ship");
+    if ((manifest.permissions ?? []).includes("sidePanel")) fail(errors, "safari: the sidePanel permission is Chrome-only");
+    if (manifest.minimum_chrome_version) fail(errors, "safari: minimum_chrome_version is a Chrome-only key");
+    if (manifest.browser_specific_settings?.gecko) fail(errors, "safari: browser_specific_settings.gecko is Firefox-only");
+    if (!manifest.background?.service_worker) fail(errors, "safari: background.service_worker is required");
+    if (manifest.action?.default_popup !== "src/sidepanel.html") {
+      fail(errors, "safari: action.default_popup must be src/sidepanel.html (the panel is the toolbar popup)");
+    }
+    const minimum = manifest.browser_specific_settings?.safari?.strict_min_version ?? "";
+    if (!/^\d+(\.\d+)?$/.test(minimum) || Number.parseFloat(minimum) < 16.4) {
+      fail(errors, "safari: browser_specific_settings.safari.strict_min_version must be 16.4 or newer (module service worker, storage.session)");
+    }
   } else {
     if (manifest.browser_specific_settings) fail(errors, `${target}: browser_specific_settings is Firefox-only`);
     if (manifest.sidebar_action) fail(errors, `${target}: sidebar_action is Firefox-only`);
@@ -209,7 +223,7 @@ export function validatePackageBytes({ target, buffer, packageVersion: version, 
       fail(errors, `${target}: listing version ${listing.version} != manifest version ${manifest.version}`);
     }
     const copy = listing.stores?.[target];
-    if (copy && target !== "firefox" && copy.shortDescription !== manifest.description) {
+    if (copy && (target === "chrome" || target === "edge") && copy.shortDescription !== manifest.description) {
       fail(errors, `${target}: store short description must equal the manifest description`);
     }
     if (copy && target === "firefox" && copy.name.length > STORE_LIMITS.firefox.name) {
@@ -245,9 +259,13 @@ export function validateListingImages(listing) {
         continue;
       }
       try {
-        const size = pngSize(readFileSync(file));
+        const bytes = readFileSync(file);
+        const size = pngSize(bytes);
         if (size.width !== image.width || size.height !== image.height) {
           errors.push(`listing: ${image.source} is ${size.width}x${size.height}, expected ${image.width}x${image.height}`);
+        }
+        if (STORE_LIMITS[store].screenshots.opaque && pngHasAlpha(bytes)) {
+          errors.push(`listing: ${image.source} has an alpha channel; ${store} rejects transparent screenshots`);
         }
       } catch (error) {
         errors.push(`listing: ${image.source} is not a PNG: ${error.message}`);

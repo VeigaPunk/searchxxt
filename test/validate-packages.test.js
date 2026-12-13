@@ -69,6 +69,16 @@ function firefoxManifest() {
   return manifest;
 }
 
+function safariManifest() {
+  const manifest = chromeManifest();
+  delete manifest.minimum_chrome_version;
+  delete manifest.side_panel;
+  manifest.permissions = ["storage"];
+  manifest.action = { ...manifest.action, default_popup: "src/sidepanel.html" };
+  manifest.browser_specific_settings = { safari: { strict_min_version: "16.4" } };
+  return manifest;
+}
+
 function filesFor(manifest) {
   const files = {
     "manifest.json": Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`),
@@ -99,11 +109,12 @@ function listingFixture() {
         shortDescription: "Ask a question or highlight text and get a cited answer.",
         dataCollection: { required: ["authenticationInfo", "searchTerms", "websiteContent"] },
       },
+      safari: { name: NAME },
     },
     permissions: [
-      { permission: "storage", appliesTo: ["chrome", "edge", "firefox"] },
+      { permission: "storage", appliesTo: ["chrome", "edge", "firefox", "safari"] },
       { permission: "sidePanel", appliesTo: ["chrome", "edge"] },
-      { permission: "https://api.exa.ai/*", appliesTo: ["chrome", "edge", "firefox"] },
+      { permission: "https://api.exa.ai/*", appliesTo: ["chrome", "edge", "firefox", "safari"] },
     ],
   };
 }
@@ -120,6 +131,29 @@ test("accepts a well-formed Chrome package", () => {
 test("accepts a well-formed Firefox package", () => {
   const result = validate(filesFor(firefoxManifest()), { target: "firefox" });
   assert.deepEqual(result.errors, []);
+});
+
+test("accepts a well-formed Safari package", () => {
+  const result = validate(filesFor(safariManifest()), { target: "safari" });
+  assert.deepEqual(result.errors, []);
+});
+
+test("rejects a Safari package that ships the side panel or no toolbar popup", () => {
+  const manifest = safariManifest();
+  manifest.side_panel = { default_path: "src/sidepanel.html" };
+  manifest.permissions.push("sidePanel");
+  delete manifest.action.default_popup;
+  const result = validate(filesFor(manifest), { target: "safari" });
+  assert.ok(result.errors.some((error) => error.includes("safari: Safari has no side panel")), result.errors.join("\n"));
+  assert.ok(result.errors.some((error) => error.includes("safari: the sidePanel permission")), result.errors.join("\n"));
+  assert.ok(result.errors.some((error) => error.includes("action.default_popup")), result.errors.join("\n"));
+});
+
+test("rejects a Safari minimum below the module service worker and storage.session", () => {
+  const manifest = safariManifest();
+  manifest.browser_specific_settings.safari.strict_min_version = "15.4";
+  const result = validate(filesFor(manifest), { target: "safari" });
+  assert.ok(result.errors.some((error) => error.includes("strict_min_version must be 16.4")), result.errors.join("\n"));
 });
 
 test("catches a manifest that points at a missing file", () => {

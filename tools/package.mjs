@@ -36,7 +36,7 @@ import {
 import { validateDist } from "./validate-packages.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const TARGET_NAMES = ["chrome", "edge", "firefox"];
+const TARGET_NAMES = ["chrome", "edge", "firefox", "safari"];
 const FORBIDDEN_PREFIXES = ["test/", "tools/", "store/", "node_modules/", ".git/", "dist/", ".github/"];
 
 /**

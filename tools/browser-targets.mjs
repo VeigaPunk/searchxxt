@@ -76,7 +76,32 @@ function firefoxAndroidManifest() {
 }
 
 /**
- * @param {"chrome"|"edge"|"firefox"|"firefox-android"} target
+ * 16.4 is the first Safari with a module service worker (`background.type`) and
+ * `storage.session`, both of which the background and the panel rely on.
+ */
+export const SAFARI_MIN_VERSION = "16.4";
+
+/**
+ * Manifest for Safari on macOS, iOS and iPadOS, the input to Apple's Safari Web
+ * Extension Packager. Safari has neither the side panel nor the sidebar, so the
+ * same panel page is the toolbar popup (a popover on macOS and iPadOS, a sheet
+ * on iPhone). Safari ignores the `contextMenus` permission on iOS, where it has
+ * no context menus; the popup reads the page's selection instead.
+ */
+function safariManifest() {
+  const manifest = {
+    ...base,
+    permissions: base.permissions.filter((permission) => permission !== "sidePanel"),
+    action: { ...base.action, default_popup: "src/sidepanel.html" },
+    browser_specific_settings: { safari: { strict_min_version: SAFARI_MIN_VERSION } },
+  };
+  delete manifest.minimum_chrome_version;
+  delete manifest.side_panel;
+  return manifest;
+}
+
+/**
+ * @param {"chrome"|"edge"|"firefox"|"firefox-android"|"safari"} target
  * @returns {object} the manifest object to write as manifest.json for that target
  */
 export function manifestFor(target) {
@@ -89,6 +114,8 @@ export function manifestFor(target) {
       return firefoxManifest();
     case "firefox-android":
       return firefoxAndroidManifest();
+    case "safari":
+      return safariManifest();
     default:
       throw new Error(`Unknown browser target: ${target}`);
   }
@@ -100,6 +127,7 @@ export const targets = {
   edge: { manifest: "edge", store: "edge-add-ons" },
   firefox: { manifest: "firefox", store: "amo" },
   "firefox-android": { manifest: "firefox-android", store: "amo-android" },
+  safari: { manifest: "safari", store: "app-store" },
 };
 
 /** Convenience for build scripts: pretty manifest JSON with a trailing newline. */

@@ -13,6 +13,8 @@ import {
   validateListing,
 } from "../tools/store-listing.mjs";
 import { validateListingImages } from "../tools/validate-packages.mjs";
+import { encodePng, flattenPng, pngHasAlpha, readPng } from "../tools/png.mjs";
+import { deflateSync } from "node:zlib";
 
 const listing = loadListing();
 
@@ -57,6 +59,89 @@ test("a screenshot in a size the store does not accept is rejected", () => {
   broken.screenshots[0].height = 600;
   const { errors } = validateListing(broken);
   assert.ok(errors.some((error) => error.includes("does not accept a 800x600 screenshot")), errors.join("\n"));
+});
+
+test("App Store screenshots must cover iPhone, iPad and Mac at Apple's sizes", () => {
+  const broken = structuredClone(listing);
+  broken.stores.safari.screenshots = broken.stores.safari.screenshots.filter((shot) => shot.device !== "ipad");
+  broken.stores.safari.screenshots[0].width = 1290;
+  const { errors } = validateListing(broken);
+  assert.ok(errors.some((error) => error.includes("iPad 13-inch screenshots (have 0)")), errors.join("\n"));
+  assert.ok(errors.some((error) => error.includes("does not accept a 1290x2622")), errors.join("\n"));
+});
+
+test("App Store keywords are capped at 100 bytes and may not be two letters", () => {
+  const broken = structuredClone(listing);
+  broken.stores.safari.keywords = `${"citations,".repeat(10)}ab`;
+  const { errors } = validateListing(broken);
+  assert.ok(errors.some((error) => error.includes("safari keywords are 102/100 bytes")), errors.join("\n"));
+  assert.ok(errors.some((error) => error.includes('safari keyword "ab"')), errors.join("\n"));
+});
+
+test("the App Store bundle carries the App Store Connect fields and only screenshots", () => {
+  const safari = bundleListing(listing, "safari").fields;
+  for (const field of ["name", "subtitle", "promotionalText", "description", "keywords", "bundleId", "sku", "copyright", "privacy", "ageRating", "exportCompliance", "reviewNotes"]) {
+    assert.ok(safari[field] !== undefined && safari[field] !== "", `safari.${field}`);
+  }
+  assert.ok(safari.name.length <= 30 && safari.subtitle.length <= 30);
+  assert.equal(safari.privacy.collectsData, false);
+  assert.deepEqual(
+    [...new Set(storeImages(listing, "safari").map((image) => image.device))].sort(),
+    ["ipad", "iphone", "mac"],
+  );
+});
+
+test("flattenPng removes the alpha channel App Store Connect rejects, keeping opaque pixels", () => {
+  const rgba = Buffer.from([255, 0, 0, 255, 0, 0, 255, 0]);
+  const source = encodePng({ width: 2, height: 1, rgba });
+  assert.equal(pngHasAlpha(source), true);
+  const flat = flattenPng(source);
+  assert.equal(pngHasAlpha(flat), false);
+  assert.deepEqual([...readPng(flat).rgba], [255, 0, 0, 255, 255, 255, 255, 255]);
+});
+
+test("readPng decodes Paeth-filtered rows (the filter browsers' screenshots use)", () => {
+  // 2x2 RGB image, both rows Paeth-filtered (type 4). Pixels:
+  //   (10,20,30) (40,50,60)
+  //   (70,80,90) (15,25,35)
+  const pixels = [
+    [10, 20, 30, 40, 50, 60],
+    [70, 80, 90, 15, 25, 35],
+  ];
+  const paeth = (a, b, c) => {
+    const p = a + b - c;
+    const pa = Math.abs(p - a);
+    const pb = Math.abs(p - b);
+    const pc = Math.abs(p - c);
+    return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+  };
+  const rows = pixels.map((row, y) => {
+    const filtered = row.map((value, x) => {
+      const left = x >= 3 ? row[x - 3] : 0;
+      const above = y > 0 ? pixels[y - 1][x] : 0;
+      const aboveLeft = y > 0 && x >= 3 ? pixels[y - 1][x - 3] : 0;
+      return (value - paeth(left, above, aboveLeft) + 256) & 0xff;
+    });
+    return Buffer.from([4, ...filtered]);
+  });
+  const crcless = (type, data) => {
+    // readPng does not verify CRCs; a zero CRC keeps the fixture short.
+    const header = Buffer.alloc(8);
+    header.writeUInt32BE(data.length, 0);
+    header.write(type, 4, "ascii");
+    return Buffer.concat([header, data, Buffer.alloc(4)]);
+  };
+  const ihdr = Buffer.from([0, 0, 0, 2, 0, 0, 0, 2, 8, 2, 0, 0, 0]);
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    crcless("IHDR", ihdr),
+    crcless("IDAT", deflateSync(Buffer.concat(rows))),
+    crcless("IEND", Buffer.alloc(0)),
+  ]);
+  assert.deepEqual(
+    [...readPng(png).rgba],
+    [10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255, 15, 25, 35, 255],
+  );
 });
 
 test("the AMO summary must not contain a URL", () => {

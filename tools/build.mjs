@@ -21,7 +21,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const DEFAULT_OUT = path.join(ROOT, "dist");
-const TARGET_NAMES = ["chrome", "edge", "firefox"];
+const TARGET_NAMES = ["chrome", "edge", "firefox", "safari"];
 
 /** Files and directories copied into every package, relative to the repo root. */
 const PACKAGE_ENTRIES = ["manifest.json", "src", "icons", "LICENSE", "PRIVACY.md"];
@@ -257,6 +257,14 @@ function validateManifest(manifest, target, files) {
   } else if (!manifest.background?.service_worker) {
     throw new Error(`${target}: background.service_worker is required`);
   }
+  if (target === "safari") {
+    if (manifest.side_panel || (manifest.permissions ?? []).includes("sidePanel")) {
+      throw new Error("safari: Safari has no side panel; side_panel and sidePanel must not ship");
+    }
+    if (!manifest.action?.default_popup) {
+      throw new Error("safari: action.default_popup is required (the panel is the toolbar popup)");
+    }
+  }
 
   const present = new Set(files);
   for (const referenced of manifestPaths(manifest)) {
@@ -426,7 +434,7 @@ async function main(argv) {
     } else if (argument === "--list") {
       args.list = true;
     } else if (argument === "--help" || argument === "-h") {
-      console.log("Usage: node tools/build.mjs [--target chrome|edge|firefox|all] [--out DIR] [--no-zip] [--list]");
+      console.log("Usage: node tools/build.mjs [--target chrome|edge|firefox|safari|all] [--out DIR] [--no-zip] [--list]");
       return;
     } else {
       throw new Error(`Unknown argument: ${argument}`);

@@ -6,7 +6,7 @@ import path from "node:path";
 
 import { build, makeZip } from "../tools/build.mjs";
 
-const TARGETS = ["chrome", "edge", "firefox"];
+const TARGETS = ["chrome", "edge", "firefox", "safari"];
 
 function withTempDir(run) {
   const dir = mkdtempSync(path.join(tmpdir(), "search-build-test-"));
@@ -36,7 +36,7 @@ test("zip entries are sorted, reproducible and stamped 1980-01-01", () => {
   assert.ok(first < middle && middle < last);
 });
 
-test("build creates three loadable target trees without development files", async () => {
+test("build creates a loadable tree per target without development files", async () => {
   await withTempDir(async (outDir) => {
     const results = await build({ outDir });
     assert.deepEqual(results.map((result) => result.target), TARGETS);
@@ -58,6 +58,17 @@ test("build creates three loadable target trees without development files", asyn
         assert.ok(manifest.background.scripts.includes("src/background.js"));
         assert.equal(manifest.background.type, "module");
         assert.equal(manifest.sidebar_action.default_panel, "src/sidepanel.html");
+      } else if (result.target === "safari") {
+        // Safari has neither side panel nor sidebar: the panel is the toolbar popup.
+        assert.equal(manifest.side_panel, undefined);
+        assert.equal(manifest.sidebar_action, undefined);
+        assert.equal(manifest.minimum_chrome_version, undefined);
+        assert.ok(!manifest.permissions.includes("sidePanel"));
+        assert.equal(manifest.action.default_popup, "src/sidepanel.html");
+        assert.equal(manifest.background.service_worker, "src/background.js");
+        assert.equal(manifest.background.type, "module");
+        assert.equal(manifest.browser_specific_settings.safari.strict_min_version, "16.4");
+        assert.equal(manifest.browser_specific_settings.gecko, undefined);
       } else {
         assert.equal(manifest.background.service_worker, "src/background.js");
         assert.equal(manifest.side_panel.default_path, "src/sidepanel.html");

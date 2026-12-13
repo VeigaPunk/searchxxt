@@ -24,7 +24,8 @@
       "appliesTo": [
         "chrome",
         "edge",
-        "firefox"
+        "firefox",
+        "safari"
       ],
       "justification": "Stores one settings record in chrome.storage.local: the API keys you paste, your default provider and your minimum selection length. The same permission allows memory-only chrome.storage.session state for the context-menu decision and the handoff to the side panel. Storage access is restricted to the extension's trusted contexts, so content scripts on web pages cannot read the keys; it is used only to configure and run your searches."
     },
@@ -34,7 +35,8 @@
       "appliesTo": [
         "chrome",
         "edge",
-        "firefox"
+        "firefox",
+        "safari"
       ],
       "justification": "Adds one context-menu entry for highlighted text. The entry appears only for plain page text at least the configured minimum length; clicking it opens the side panel with that text as the question, or opens Options when no provider key is saved. No other menu items are created."
     },
@@ -53,7 +55,8 @@
       "appliesTo": [
         "chrome",
         "edge",
-        "firefox"
+        "firefox",
+        "safari"
       ],
       "justification": "Lets the extension send your question and Exa API key to Exa, and run the key check. It is the only Exa host the extension contacts, and only when you search with Exa or check an Exa key."
     },
@@ -63,7 +66,8 @@
       "appliesTo": [
         "chrome",
         "edge",
-        "firefox"
+        "firefox",
+        "safari"
       ],
       "justification": "Lets the extension send your question and Parallel API key to Parallel, and run the key check. It is the only Parallel host the extension contacts, and only when you search with Parallel or check a Parallel key."
     },
@@ -73,7 +77,8 @@
       "appliesTo": [
         "chrome",
         "edge",
-        "firefox"
+        "firefox",
+        "safari"
       ],
       "justification": "Lets the extension call Brave Search Answers, its web-search digest fallback, and the key check. It is the only Brave host the extension contacts, and only when Brave Search is your provider or you check a Brave key."
     }
@@ -250,6 +255,107 @@
       "slug": "search-cited-answers",
       "amoCategories": [
         "search-tools"
+      ]
+    },
+    "safari": {
+      "name": "Search — cited answers",
+      "platforms": [
+        "macOS",
+        "iOS"
+      ],
+      "subtitle": "Cited answers, your own key",
+      "promotionalText": "Ask a question or highlight text in Safari and read a streamed answer with numbered citations from Exa, Parallel or Brave Search, using your own API key.",
+      "description": "Search is a Safari extension for asking a question and reading a cited answer without leaving the page you are on.\n\nOpen Search from the Safari toolbar and type a question, or highlight text on a page first: on iPhone and iPad the selection is filled in for you, and on the Mac you can also choose the Search entry from the right-click menu. The answer streams in as it is written, with numbered citations, and a source list with titles and domains underneath.\n\nHOW IT WORKS\n\n1. Install the app, then turn on the Search extension in Safari's extension settings and allow it on the websites where you want to search highlighted text.\n2. Open the extension's settings, add your own API key for Exa, Parallel or Brave Search and press Check. A key is saved only after the provider accepts it.\n3. Pick the provider you want to use. This is the only provider your questions are sent to.\n4. Ask from the toolbar popup. Read the answer, follow the numbered citations, or press Stop.\n\nFEATURES\n\n- Streamed answers with numbered citations and a source list.\n- One question per answer, with no chat history to manage.\n- Highlighted text becomes the question: filled in from the toolbar on iPhone and iPad, or sent from the right-click menu on the Mac.\n- Per-provider key check, masked key display, and a Remove button.\n- A Stop button for an answer that is still streaming.\n- Light and dark themes that follow your system setting.\n- No account, no sign-in, no history, and no project server.\n\nBRING YOUR OWN API KEY\n\nSearch does not include API keys, and it does not proxy requests through a project server. You need an account with at least one provider, and the provider bills you directly under its own terms and pricing. Create a key in the Exa, Parallel or Brave Search developer dashboard.\n\nPRIVACY\n\nYour keys and settings stay in Safari's local extension storage on your device. A question is sent over HTTPS only to the provider you chose, together with that provider's key. The extension has no analytics, no telemetry, no crash reporting, no browsing or search history, and no advertising identifiers. It does not sell or share data. Answers are displayed and not stored.\n\nSearch is an independent project. It is not affiliated with, endorsed by or sponsored by Exa, Parallel or Brave. Provider names are used only to say which services the extension can connect to.",
+      "keywords": "citations,answers,sources,research,highlight,cited,reference,questions,lookup,web,extension",
+      "category": "Productivity",
+      "secondaryCategory": "Reference",
+      "language": "English (U.S.)",
+      "bundleId": "io.github.veigapunk.searchxxt",
+      "sku": "searchxxt-safari",
+      "copyright": "2026 VeigaPunk",
+      "price": "Free",
+      "contentRights": "The app does not contain, show or access third-party content it needs rights to: answers come from the provider the user configures with the user's own API key, and source links open the original sites in Safari.",
+      "privacy": {
+        "collectsData": false,
+        "rationale": [
+          "Apple defines collect as transmitting data off the device so that the developer or its third-party partners (analytics tools, ad networks, SDKs or vendors whose code is in the app) can access it longer than needed to service the request (developer.apple.com/app-store/app-privacy-details/).",
+          "The developer receives nothing: there is no project server, analytics, crash reporting or SDK. The question and the user's own API key go straight from Safari to the one provider the user chose (Exa, Parallel or Brave Search), under the user's own account with that provider; no provider code is integrated.",
+          "Keys and settings stay in the extension's local storage on the device. This matches PRIVACY.md, which is the privacy policy URL."
+        ]
+      },
+      "ageRating": {
+        "notes": [
+          "Answer None or No to every content descriptor; the app itself contains no objectionable content.",
+          "Answer No for unrestricted web access: the app has no in-app browser; source links open in Safari, where parental controls apply.",
+          "Answer No for user-generated content, messaging or chat, advertising, gambling, contests and parental controls. Expected global rating: 4+. Read each question on the live questionnaire before answering; App Store Connect may ask about generated answers, which come from the user's chosen web-search provider."
+        ]
+      },
+      "exportCompliance": {
+        "usesEncryption": true,
+        "exempt": true,
+        "notes": [
+          "The app uses encryption only through the operating system's HTTPS (URLSession/WebKit) for requests to the provider APIs; it implements no cryptography of its own.",
+          "In App Store Connect choose that the app uses encryption, and that it qualifies for the exemption for standard encryption provided by the operating system (\"None of the algorithms mentioned above\" / exempt), so no documentation upload is needed.",
+          "The packager-built app has no Info.plist the developer edits, so this question is answered on each build in App Store Connect."
+        ]
+      },
+      "reviewerNotes": [
+        "Search is a Safari web extension packaged by Apple's Safari Web Extension Packager. The app's own window only explains how to turn on the extension; all functionality is in Safari.",
+        "To test: Settings > Apps > Safari > Extensions (on the Mac: Safari > Settings > Extensions) and turn on Search, allowing it on all websites. Open Search from the Safari toolbar, tap Open settings, paste an API key for Exa, Parallel or Brave Search and press Check; once it is accepted, ask a question in the toolbar popup and watch the cited answer stream.",
+        "Search needs an API key to produce an answer, and no credentials are bundled; any account with one of the three providers works. Without a key the popup shows \"Add an API key in Settings to start searching.\"",
+        "Highlighting text before opening the popup fills the question in. On the Mac, highlighting at least 9 characters of plain text and choosing Search from the right-click menu sends it directly.",
+        "All API requests go only to api.exa.ai, api.parallel.ai and api.search.brave.com over HTTPS. The developer runs no server and receives no data. No remote code: all JavaScript ships in the package."
+      ],
+      "screenshots": [
+        {
+          "device": "iphone",
+          "file": "store/screenshots/safari/iphone-answer-light-1206x2622.png",
+          "width": 1206,
+          "height": 2622,
+          "caption": "A streamed answer with numbered citations and sources"
+        },
+        {
+          "device": "iphone",
+          "file": "store/screenshots/safari/iphone-options-1206x2622.png",
+          "width": 1206,
+          "height": 2622,
+          "caption": "Add your own API key for Exa, Parallel or Brave Search"
+        },
+        {
+          "device": "iphone",
+          "file": "store/screenshots/safari/iphone-answer-dark-1206x2622.png",
+          "width": 1206,
+          "height": 2622,
+          "caption": "Light and dark themes follow your system setting"
+        },
+        {
+          "device": "ipad",
+          "file": "store/screenshots/safari/ipad-answer-2064x2752.png",
+          "width": 2064,
+          "height": 2752,
+          "caption": "Ask from the Safari toolbar and read a cited answer"
+        },
+        {
+          "device": "ipad",
+          "file": "store/screenshots/safari/ipad-options-2064x2752.png",
+          "width": 2064,
+          "height": 2752,
+          "caption": "Add your own API key for Exa, Parallel or Brave Search"
+        },
+        {
+          "device": "mac",
+          "file": "store/screenshots/safari/mac-answer-2880x1800.png",
+          "width": 2880,
+          "height": 1800,
+          "caption": "Ask from the Safari toolbar and read a cited answer"
+        },
+        {
+          "device": "mac",
+          "file": "store/screenshots/safari/mac-options-2880x1800.png",
+          "width": 2880,
+          "height": 1800,
+          "caption": "Add your own API key for Exa, Parallel or Brave Search"
+        }
       ]
     }
   },

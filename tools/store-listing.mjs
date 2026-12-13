@@ -18,12 +18,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 export const ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const LISTING_FILE = path.join(ROOT, "store", "listing.json");
 export const LISTING_MARKDOWN = path.join(ROOT, "store", "listing.md");
-export const STORE_NAMES = ["chrome", "edge", "firefox"];
+export const STORE_NAMES = ["chrome", "edge", "firefox", "safari"];
 
 export const STORE_LABELS = {
   chrome: "Chrome Web Store",
   edge: "Microsoft Edge Add-ons",
   firefox: "Firefox AMO",
+  safari: "Apple App Store (Safari, macOS and iOS)",
 };
 
 /**
@@ -43,6 +44,13 @@ export const STORE_LABELS = {
  *
  * Firefox: summary 250 characters, description 15,000 (addons-server field),
  * upload at most 200 MB; icons 48 and 96 recommended by MDN.
+ *
+ * Safari (App Store Connect help, "App information" and "Platform version
+ * information"): name 2–30 characters, subtitle 30, promotional text 170,
+ * description 4,000, keywords 100 bytes, review notes 4,000 bytes. Screenshots
+ * ("Screenshot specifications"): 1–10 per device class, no alpha channel;
+ * iPhone with Dynamic Island (medium display) and iPad 13-inch are the required
+ * iOS sizes, Mac takes one of four 16:10 sizes.
  */
 export const STORE_LIMITS = {
   chrome: {
@@ -99,7 +107,29 @@ export const STORE_LIMITS = {
       "none",
     ],
   },
+  safari: {
+    name: { min: 2, max: 30 },
+    subtitle: 30,
+    promotionalText: 170,
+    description: 4_000,
+    keywordsBytes: 100,
+    reviewNotesBytes: 4_000,
+    screenshots: {
+      perDevice: { min: 1, max: 10 },
+      opaque: true,
+      devices: {
+        iphone: { label: "iPhone 6.3-inch (Dynamic Island, medium display)", sizes: [[1206, 2622], [2622, 1206], [1179, 2556], [2556, 1179]] },
+        ipad: { label: "iPad 13-inch", sizes: [[2064, 2752], [2752, 2064], [2048, 2732], [2732, 2048]] },
+        mac: { label: "Mac (16:10)", sizes: [[1280, 800], [1440, 900], [2560, 1600], [2880, 1800]] },
+      },
+    },
+  },
 };
+
+/** The screenshots one store takes: its own set when it has one, else the shared set. */
+export function screenshotsFor(listing, store) {
+  return listing.stores?.[store]?.screenshots ?? listing.screenshots ?? [];
+}
 
 /** The nine data categories in the Chrome Web Store privacy form. */
 export const CHROME_DATA_CATEGORIES = [
@@ -132,6 +162,11 @@ export function textLengths(listing) {
     chromeDescription: listing.stores.chrome.description.length,
     edgeDescription: listing.stores.edge.description.length,
     firefoxDescription: listing.stores.firefox.description.length,
+    safariSubtitle: listing.stores.safari.subtitle.length,
+    safariPromotionalText: listing.stores.safari.promotionalText.length,
+    safariDescription: listing.stores.safari.description.length,
+    safariKeywordsBytes: Buffer.byteLength(listing.stores.safari.keywords, "utf8"),
+    safariReviewNotesBytes: Buffer.byteLength(listing.stores.safari.reviewerNotes.join("\n"), "utf8"),
   };
 }
 
@@ -175,8 +210,8 @@ export function validateListing(listing) {
       errors.push(`listing: missing stores.${store}`);
       continue;
     }
-    const nameLimit = limit[store].name;
-    if (!copy.name || copy.name.length > nameLimit) {
+    const nameLimit = limit[store].name.max ?? limit[store].name;
+    if (!copy.name || copy.name.length > nameLimit || copy.name.length < (limit[store].name.min ?? 1)) {
       errors.push(`listing: stores.${store}.name is longer than ${nameLimit} characters`);
     }
     if (copy.name !== listing.name) {
@@ -268,14 +303,65 @@ export function validateListing(listing) {
     }
   }
 
+  const safari = listing.stores?.safari;
+  if (safari) {
+    const rule = limit.safari;
+    checkLength(errors, "safari subtitle", safari.subtitle, rule.subtitle);
+    checkLength(errors, "safari promotional text", safari.promotionalText, rule.promotionalText);
+    checkLength(errors, "safari description", safari.description, rule.description);
+    checkLength(errors, "safari keywords", safari.keywords, Number.POSITIVE_INFINITY);
+    const keywordBytes = Buffer.byteLength(safari.keywords ?? "", "utf8");
+    if (keywordBytes > rule.keywordsBytes) {
+      errors.push(`listing: safari keywords are ${keywordBytes}/${rule.keywordsBytes} bytes`);
+    }
+    for (const keyword of (safari.keywords ?? "").split(",")) {
+      if (keyword.trim().length <= 2) errors.push(`listing: safari keyword "${keyword}" must be longer than two characters`);
+    }
+    const notesBytes = Buffer.byteLength((safari.reviewerNotes ?? []).join("\n"), "utf8");
+    if (notesBytes > rule.reviewNotesBytes) {
+      errors.push(`listing: safari review notes are ${notesBytes}/${rule.reviewNotesBytes} bytes`);
+    }
+    if (!/^[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z0-9-]+$/.test(safari.bundleId ?? "")) {
+      errors.push(`listing: safari bundleId must be reverse-DNS, got ${safari.bundleId}`);
+    }
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(safari.sku ?? "")) {
+      errors.push(`listing: safari sku may hold letters, digits, hyphens, periods and underscores, not leading`);
+    }
+    if (!/^\d{4} \S/.test(safari.copyright ?? "")) {
+      errors.push('listing: safari copyright must be "<year> <owner>"');
+    }
+    if (typeof safari.privacy?.collectsData !== "boolean") {
+      errors.push("listing: safari.privacy.collectsData must be answered");
+    }
+  }
+
   for (const store of STORE_NAMES) {
     const notes = listing.stores?.[store]?.reviewerNotes;
     if (!Array.isArray(notes) || notes.length === 0) errors.push(`listing: stores.${store} reviewer notes are empty`);
   }
 
-  const screenshots = listing.screenshots ?? [];
   for (const store of STORE_NAMES) {
+    const screenshots = screenshotsFor(listing, store);
     const rule = limit[store].screenshots;
+    if (rule.devices) {
+      for (const [device, spec] of Object.entries(rule.devices)) {
+        const shots = screenshots.filter((shot) => shot.device === device);
+        if (shots.length < rule.perDevice.min || shots.length > rule.perDevice.max) {
+          errors.push(
+            `listing: ${store} needs ${rule.perDevice.min}..${rule.perDevice.max} ${spec.label} screenshots (have ${shots.length})`,
+          );
+        }
+        for (const shot of shots) {
+          if (!spec.sizes.some(([width, height]) => shot.width === width && shot.height === height)) {
+            errors.push(`listing: ${store} does not accept a ${shot.width}x${shot.height} ${spec.label} screenshot (${shot.file})`);
+          }
+        }
+      }
+      for (const shot of screenshots) {
+        if (!rule.devices[shot.device]) errors.push(`listing: ${store} screenshot ${shot.file} has unknown device "${shot.device}"`);
+      }
+      continue;
+    }
     if (screenshots.length < rule.min) {
       errors.push(`listing: ${store} needs at least ${rule.min} screenshot(s)`);
     }
@@ -318,14 +404,16 @@ function checkLength(errors, label, value, max) {
 
 /** The images one store takes, in upload order, with their roles. */
 export function storeImages(listing, store) {
-  const screenshots = (listing.screenshots ?? []).map((shot, index) => ({
-    role: `screenshot-${index + 1}`,
+  const screenshots = screenshotsFor(listing, store).map((shot, index) => ({
+    role: shot.device ? `screenshot-${shot.device}-${index + 1}` : `screenshot-${index + 1}`,
     caption: shot.caption,
     source: shot.file,
     name: path.basename(shot.file),
     width: shot.width,
     height: shot.height,
+    ...(shot.device ? { device: shot.device } : {}),
   }));
+  if (store === "safari") return screenshots;
   if (store === "chrome") {
     return [
       { role: "store-icon", source: listing.assets.icon128, name: "icon-128.png", width: 128, height: 128 },
@@ -358,6 +446,7 @@ export function storeImages(listing, store) {
 export function bundleListing(listing, store) {
   const copy = listing.stores[store];
   const permissions = (listing.permissions ?? []).filter((entry) => entry.appliesTo.includes(store));
+  if (store === "safari") return safariBundle(listing, permissions);
   const fields = {
     name: copy.name,
     // Chrome and Edge take the short description from the package manifest.
@@ -426,6 +515,49 @@ export function bundleListing(listing, store) {
   };
 }
 
+/**
+ * The App Store Connect form fields for the Safari app. Apple's web packager
+ * turns `safari.zip` into the macOS and iOS apps; everything else here is typed
+ * into App Store Connect.
+ */
+function safariBundle(listing, permissions) {
+  const copy = listing.stores.safari;
+  return {
+    store: "safari",
+    storeLabel: STORE_LABELS.safari,
+    generator: "tools/package.mjs",
+    version: listing.version,
+    package: "safari.zip",
+    fields: {
+      platforms: copy.platforms,
+      name: copy.name,
+      subtitle: copy.subtitle,
+      promotionalText: copy.promotionalText,
+      description: copy.description,
+      keywords: copy.keywords,
+      primaryCategory: copy.category,
+      secondaryCategory: copy.secondaryCategory,
+      language: copy.language,
+      languageCode: listing.languageCode,
+      bundleId: copy.bundleId,
+      sku: copy.sku,
+      copyright: copy.copyright,
+      supportUrl: listing.urls.support,
+      marketingUrl: listing.urls.homepage,
+      privacyPolicyUrl: listing.urls.privacy,
+      privacy: copy.privacy,
+      ageRating: copy.ageRating,
+      exportCompliance: copy.exportCompliance,
+      contentRights: copy.contentRights,
+      price: copy.price,
+      reviewNotes: copy.reviewerNotes.join("\n\n"),
+      signInRequired: false,
+      permissions: permissions.map(({ permission, type, justification }) => ({ permission, type, justification })),
+      images: storeImages(listing, "safari"),
+    },
+  };
+}
+
 /** Per-store submission steps, rendered into CHECKLIST.md. */
 export function checklistLines(listing, store) {
   const copy = listing.stores[store];
@@ -454,8 +586,9 @@ export function checklistLines(listing, store) {
     "- [ ] The screenshots show the current UI and contain no credentials.",
     "",
   ];
+  // Each store's steps read only that store's copy, so they are built on demand.
   const steps = {
-    chrome: [
+    chrome: () => [
       "## Chrome Web Store",
       "",
       "1. Open the Chrome Web Store Developer Dashboard and select the item.",
@@ -467,7 +600,7 @@ export function checklistLines(listing, store) {
       "",
       `Description length: ${copy.description.length} characters (no published dashboard cap). Screenshots: ${listing.screenshots.length} of 5.`,
     ],
-    edge: [
+    edge: () => [
       "## Microsoft Edge Add-ons",
       "",
       "1. Open Partner Center → Microsoft Edge → the extension (product bb0d37df-3552-465d-853e-1730900ba5c6).",
@@ -481,7 +614,7 @@ export function checklistLines(listing, store) {
       "",
       `Description length: ${copy.description.length} (Edge requires 250–10,000). Short description is read from the manifest: ${copy.shortDescription.length}/132 characters.`,
     ],
-    firefox: [
+    firefox: () => [
       "## Firefox AMO",
       "",
       "1. Open the AMO developer hub → Submit a New Add-on (or the existing add-on → New version).",
@@ -495,7 +628,23 @@ export function checklistLines(listing, store) {
       "",
       `Summary: ${copy.shortDescription.length}/250 characters. Description: ${copy.description.length}/15,000.`,
     ],
-  }[store];
+    safari: () => [
+      "## Apple App Store (Safari web extension, macOS and iOS)",
+      "",
+      "Needs an active Apple Developer Program membership; packaging uses that membership's Xcode Cloud hours.",
+      "",
+      `1. App Store Connect → Apps → + → New App: platforms ${copy.platforms.join(" and ")}, name, primary language, bundle ID \`${copy.bundleId}\`, SKU \`${copy.sku}\`.`,
+      `2. Users and Access → Xcode Cloud → Safari Web Extension Packager → Upload \`${store}.zip\`; wait for the macOS and iOS builds and read any reported exceptions.`,
+      "3. TestFlight: install each build on a Mac and an iPhone, enable the extension in Safari settings, and ask one question with a real key.",
+      "4. App Information: subtitle, primary and secondary category, content rights, age rating questionnaire (answers in `listing.json`).",
+      "5. App Privacy: privacy policy URL, then the data-collection answer in `listing.json` → `privacy`.",
+      "6. Each platform's version page: screenshots from `images/` for its device class, promotional text, description, keywords, support and marketing URLs, copyright, review notes; choose the packaged build.",
+      "7. Export compliance for the build: the answers in `listing.json` → `exportCompliance`.",
+      "8. Pricing and Availability: Free, then Add for Review → Submit.",
+      "",
+      `Subtitle ${copy.subtitle.length}/30, promotional text ${copy.promotionalText.length}/170, description ${copy.description.length}/4,000, keywords ${Buffer.byteLength(copy.keywords, "utf8")}/100 bytes.`,
+    ],
+  }[store]();
   return [...base, ...common, ...steps, ""].join("\n");
 }
 
@@ -531,13 +680,13 @@ Version ${listing.version} · Last updated ${listing.updated} · Generated from 
 
 Edit \`store/listing.json\` and run \`npm run listing\` to regenerate this file. \`npm run release\` fails if the two drift apart.
 
-This file holds the listing copy and review answers for the Chrome Web Store, Microsoft Edge Add-ons and Firefox AMO.
+This file holds the listing copy and review answers for the Chrome Web Store, Microsoft Edge Add-ons, Firefox AMO and the Apple App Store (Safari on macOS and iOS).
 
-Per-store ready-to-paste bundles are written by \`npm run release\` to \`dist/submission/{chrome,edge,firefox}/\`: the package zip, a \`listing.json\` with every form field, the images that store takes, and a \`CHECKLIST.md\`. The current requirements and their sources are in [\`store/REQUIREMENTS.md\`](REQUIREMENTS.md).
+Per-store ready-to-paste bundles are written by \`npm run release\` to \`dist/submission/{chrome,edge,firefox,safari}/\`: the package zip, a \`listing.json\` with every form field, the images that store takes, and a \`CHECKLIST.md\`. The current requirements and their sources are in [\`store/REQUIREMENTS.md\`](REQUIREMENTS.md).
 
 ## Listing name
 
-\`${listing.name}\` — ${lengths.name} characters (limit 45 on Edge, 75 in the Chromium manifest, 50 on AMO). Same name for all three stores.
+\`${listing.name}\` — ${lengths.name} characters (limit 45 on Edge, 75 in the Chromium manifest, 50 on AMO, 30 on the App Store). Same name for every store.
 
 ## Summary / short description
 
@@ -675,6 +824,58 @@ Not required. The package contains readable, unbundled ES modules; no minifier, 
 1. Run \`npm run release\` to create \`dist/firefox.zip\` and \`dist/submission/firefox/\`.
 2. Upload \`dist/submission/firefox/firefox.zip\` through the AMO developer hub, or run \`node tools/publish.mjs --store firefox --no-dry-run\`, which calls \`web-ext sign --channel=listed\`.
 3. AMO signs the package. A permanent Firefox install requires the AMO-signed XPI; a temporary add-on loaded through \`about:debugging\` disappears when Firefox restarts.
+
+## Apple App Store (Safari on macOS and iOS)
+
+Apple's Safari Web Extension Packager in App Store Connect turns \`safari.zip\` into a macOS app and an iOS app (the iOS app also runs on iPadOS and visionOS). The Safari build has no side panel: the same page is the toolbar popup, and on iPhone and iPad, which have no context menu, the popup fills the ask bar with the page's current selection.
+
+| Field | Value |
+| --- | --- |
+| Platforms | ${listing.stores.safari.platforms.join(", ")} |
+| Name | ${listing.stores.safari.name} (${listing.stores.safari.name.length}/30) |
+| Subtitle | ${listing.stores.safari.subtitle} (${lengths.safariSubtitle}/30) |
+| Primary / secondary category | ${listing.stores.safari.category} / ${listing.stores.safari.secondaryCategory} |
+| Bundle ID | \`${listing.stores.safari.bundleId}\` |
+| SKU | \`${listing.stores.safari.sku}\` |
+| Copyright | ${listing.stores.safari.copyright} |
+| Price | ${listing.stores.safari.price} |
+| Keywords | \`${listing.stores.safari.keywords}\` (${lengths.safariKeywordsBytes}/100 bytes) |
+
+### Promotional text (${lengths.safariPromotionalText}/170)
+
+${listing.stores.safari.promotionalText}
+
+### Description (${lengths.safariDescription}/4,000)
+
+\`\`\`text
+${listing.stores.safari.description}
+\`\`\`
+
+### App Privacy
+
+${listing.stores.safari.privacy.collectsData ? "Data is collected." : "Answer: **No, we do not collect data from this app.**"}
+
+${listing.stores.safari.privacy.rationale.map((line) => `- ${line}`).join("\n")}
+
+### Age rating
+
+${listing.stores.safari.ageRating.notes.map((line) => `- ${line}`).join("\n")}
+
+### Export compliance
+
+${listing.stores.safari.exportCompliance.notes.map((line) => `- ${line}`).join("\n")}
+
+### Review notes (${lengths.safariReviewNotesBytes}/4,000 bytes)
+
+${listing.stores.safari.reviewerNotes.map((note) => `- ${note}`).join("\n")}
+
+### Screenshots
+
+Produced by \`node tools/e2e/safari-webkit.mjs --store\`, which renders the real Safari build in Playwright's WebKit at each device class's point size and scale; PNGs carry no alpha channel, as App Store Connect requires.
+
+| Device class | Path | Pixels | Caption |
+| --- | --- | --- | --- |
+${screenshotsFor(listing, "safari").map((shot) => `| ${STORE_LIMITS.safari.screenshots.devices[shot.device].label} | \`${shot.file}\` | ${shot.width} × ${shot.height} | ${shot.caption} |`).join("\n")}
 
 ## Version
 
