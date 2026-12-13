@@ -24,6 +24,57 @@ export function pngSize(buffer) {
 }
 
 /**
+ * True when the PNG can carry transparency: an alpha color type (4 or 6) or a
+ * tRNS chunk. App Store Connect rejects screenshots like that.
+ */
+export function pngHasAlpha(buffer) {
+  pngSize(buffer);
+  const colorType = buffer[25];
+  if (colorType === 4 || colorType === 6) return true;
+  let offset = 8;
+  while (offset + 12 <= buffer.length) {
+    const length = buffer.readUInt32BE(offset);
+    const type = buffer.toString("ascii", offset + 4, offset + 8);
+    if (type === "tRNS") return true;
+    if (type === "IDAT" || type === "IEND") return false;
+    offset += 12 + length;
+  }
+  return false;
+}
+
+/**
+ * Re-encodes a PNG as 8-bit RGB with no alpha channel, compositing any
+ * transparency over [background] (an [r, g, b] triple, white by default).
+ */
+export function flattenPng(buffer, background = [255, 255, 255]) {
+  const { width, height, rgba } = readPng(buffer);
+  const stride = width * 3;
+  const raw = Buffer.alloc(height * (stride + 1));
+  for (let y = 0; y < height; y += 1) {
+    raw[y * (stride + 1)] = 0;
+    for (let x = 0; x < width; x += 1) {
+      const from = (y * width + x) * 4;
+      const to = y * (stride + 1) + 1 + x * 3;
+      const alpha = rgba[from + 3] / 255;
+      for (let channel = 0; channel < 3; channel += 1) {
+        raw[to + channel] = Math.round(rgba[from + channel] * alpha + background[channel] * (1 - alpha));
+      }
+    }
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // RGB
+  return Buffer.concat([
+    SIGNATURE,
+    chunk("IHDR", ihdr),
+    chunk("IDAT", deflateSync(raw, { level: 9 })),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+/**
  * Decodes a non-interlaced 8-bit RGB/RGBA PNG into RGBA pixels.
  *
  * @returns {{ width: number, height: number, rgba: Buffer }}
@@ -62,15 +113,18 @@ export function readPng(buffer) {
   const stride = width * channels;
   const raw = inflateSync(Buffer.concat(idat));
   if (raw.length < height * (stride + 1)) throw new Error("truncated PNG pixel data");
-  const pixels = Buffer.alloc(width * channels);
+  // Two row buffers: Paeth needs the previous row's upper-left byte, which an
+  // in-place single buffer has already overwritten with the current row.
+  let previous = Buffer.alloc(stride);
+  let pixels = Buffer.alloc(stride);
   const rgba = Buffer.alloc(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     const filter = raw[y * (stride + 1)];
     const line = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
     for (let x = 0; x < stride; x += 1) {
       const left = x >= channels ? pixels[x - channels] : 0;
-      const above = y > 0 ? pixels[x] : 0;
-      const aboveLeft = x >= channels && y > 0 ? pixels[x - channels] : 0;
+      const above = previous[x];
+      const aboveLeft = x >= channels ? previous[x - channels] : 0;
       let value = line[x];
       if (filter === 1) value += left;
       else if (filter === 2) value += above;
@@ -94,6 +148,7 @@ export function readPng(buffer) {
       rgba[target + 2] = pixels[source + 2];
       rgba[target + 3] = channels === 4 ? pixels[source + 3] : 255;
     }
+    [previous, pixels] = [pixels, previous];
   }
   return { width, height, rgba };
 }
