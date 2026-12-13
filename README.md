@@ -16,7 +16,7 @@ Search is a Manifest V3 browser extension that answers a question with a streame
 - Minimum selection length (default 9) below which the context-menu entry stays hidden.
 - **Stop** button that ends the running request.
 - Light and dark themes from `prefers-color-scheme`.
-- Chrome, Edge and Firefox builds from one source tree.
+- Chrome, Edge and Firefox builds from one source tree, with per-store submission bundles, a package validator and a dry-run-first publish tool.
 
 ## Install
 
@@ -28,11 +28,11 @@ _Coming soon_ — the link will be added when the listing is approved.
 
 ### Microsoft Edge Add-ons
 
-_Coming soon_ — the link will be added when the listing is approved.
+_Pending review, not live._ The listing URL will be <https://microsoftedge.microsoft.com/addons/detail/ecnoepcojiaihpanbmmhldiheondkbgk>. The Edge 0.1.0 package is in review; 0.1.1 is the next upload, and the link only works once Microsoft publishes it.
 
 ### Firefox Add-ons
 
-_Coming soon_ — the link will be added when the listing is approved.
+_Coming soon_ — the link will be added when AMO signs and publishes the add-on.
 
 ## Sideload
 
@@ -99,16 +99,29 @@ Node.js 20 or newer is required. On this host, use the fnm Node from `~/.local/s
 ```sh
 npm test
 npm run check
+npm run validate
 ```
 
-`npm test` runs the `node:test` unit tests. `npm run check` runs `node --check` over the sources.
+`npm test` runs the `node:test` unit tests. `npm run check` runs `node --check` over the sources. `npm run validate` checks the zips and submission bundles in `dist/` (see [Release packaging](#release-packaging)).
 
 ```sh
 npm run e2e
 npm run screenshots
 ```
 
-`npm run e2e` runs `xvfb-run -a -s "-screen 0 1600x1000x24" node tools/e2e/verify.mjs`, a Playwright Chromium check that loads the extension and drives the options page and side panel against a local HTTPS stand-in for the provider APIs, so nothing leaves the machine. It needs Playwright, `xvfb` and `openssl` on the PATH. Screenshots and `verify-results.json` go to the directory named by `EVIDENCE`, default `/fast/scratch/searchxxt-ext/evidence`. `npm run screenshots` captures `store/screenshots/*.png`.
+`npm run e2e` runs `xvfb-run -a -s "-screen 0 1600x1000x24" node tools/e2e/verify.mjs`, a Playwright Chromium check that loads the extension and drives the options page and side panel against a local HTTPS stand-in for the provider APIs, so nothing leaves the machine. It needs Playwright, `xvfb` and `openssl` on the PATH. Screenshots and `verify-results.json` go to the directory named by `EVIDENCE`, default `/fast/scratch/searchxxt-ext/evidence`.
+
+`npm run screenshots` drives the real extension in Chromium and writes the listing artwork: three 1280×800 screenshots, the 440×280 small promo tile, the 1400×560 marquee, the 300×300 Edge logo, the padded 128×128 Chrome store icon, and the 32/96 px manifest icons. Every file is checked against its exact pixel size before the command exits.
+
+### Listing copy
+
+`store/listing.json` is the only place listing text is edited. `store/listing.md` is generated from it:
+
+```sh
+npm run listing
+```
+
+`npm run release` fails when `store/listing.md` is stale. Per-store ready-to-paste bundles land in `dist/submission/<store>/`, each with a `listing.json` containing every form field, the images that store accepts, and a `CHECKLIST.md`. The requirements and their sources are in [`store/REQUIREMENTS.md`](store/REQUIREMENTS.md).
 
 ## Release packaging
 
@@ -132,16 +145,51 @@ dist/
 npm run release
 ```
 
-`npm run release` runs `node tools/package.mjs`, builds all three targets and writes `dist/release.json` with the size and SHA-256 hash of every archive.
+`npm run release` runs `node tools/package.mjs`. The current version is 0.1.1. It builds all three targets, writes the per-store submission bundles, checks that a second build produces identical zip and bundle bytes, validates everything, and writes `dist/release.json` with the size and SHA-256 hash of every archive:
+
+```text
+dist/
+  chrome/  edge/  firefox/        unpacked trees
+  chrome.zip  edge.zip  firefox.zip
+  submission/
+    chrome/   chrome.zip  listing.json  CHECKLIST.md  images/
+    edge/     edge.zip    listing.json  CHECKLIST.md  images/
+    firefox/  firefox.zip listing.json  CHECKLIST.md  images/
+  release.json  SHA256SUMS
+```
+
+`node tools/validate-packages.mjs` is part of `npm run release` and also runs on its own. For every zip it checks: `manifest.json` at the root, version agreement with `package.json` and `store/listing.json`, every file the manifest references, declared icon pixel sizes read from PNG headers, no dotfiles/tests/tools/store/source maps, the per-store package limits, and the listing text limits. Chrome and Edge must have no `browser_specific_settings` or `sidebar_action`; Firefox must have the gecko id `search@searchxxt`, the data-collection declaration, no `sidePanel` permission and no `side_panel` key. When `web-ext` is on the PATH it lints the Firefox build and fails on linter errors.
 
 ZIPs are reproducible: entries are sorted and timestamps are fixed at 1980-01-01, so rebuilding the same sources produces the same bytes. Archives contain the extension only; `test/`, `tools/` and `store/` are excluded. `dist/firefox.zip` is the input for an AMO submission and AMO signs it.
+
+## Publishing to the stores
+
+`tools/publish.mjs` sends an already-built package to one store, or to all three. **Dry run is the default** and prints every request with credentials redacted, so it is safe without secrets:
+
+```sh
+node tools/publish.mjs --store all
+node tools/publish.mjs --store chrome --no-dry-run
+node tools/publish.mjs --store edge --notes "0.1.1: cited answers, store bundles" --no-dry-run
+```
+
+| Store | Environment variables | Where to obtain them |
+| --- | --- | --- |
+| Chrome Web Store | `CHROME_CLIENT_ID`, `CHROME_CLIENT_SECRET`, `CHROME_REFRESH_TOKEN`, `CHROME_PUBLISHER_ID`, `CHROME_ITEM_ID` | Google Cloud Console: enable the Chrome Web Store API, create an OAuth client, exchange the code with the `chromewebstore` scope in the OAuth Playground. Publisher ID is in the Developer Dashboard under Publisher → Settings; item ID is the 32-character extension ID. |
+| Microsoft Edge Add-ons | `EDGE_CLIENT_ID`, `EDGE_API_KEY`, `EDGE_PRODUCT_ID` | Partner Center → Microsoft Edge → Publish API → Enable → Create API credentials. `EDGE_PRODUCT_ID` defaults to the Search product `bb0d37df-3552-465d-853e-1730900ba5c6`. |
+| Firefox AMO | `AMO_API_KEY`, `AMO_API_SECRET` | AMO Developer Hub → API Credentials. Passed to `web-ext` as `WEB_EXT_API_KEY` / `WEB_EXT_API_SECRET`. |
+
+The Chrome path uses [Chrome Web Store API v2](https://developer.chrome.com/docs/webstore/using-api), because v1 stopped being supported on 2026-10-15. It uploads to `.../upload/v2/publishers/{publisher}/items/{item}:upload`, polls `:fetchStatus`, then calls `:publish`. The Edge path uses [Add-ons API v1.1](https://learn.microsoft.com/en-us/microsoft-edge/extensions/update/api/using-addons-api) with `Authorization: ApiKey` and `X-ClientID`, uploads the draft package, polls the operation, then creates the submission. The Firefox path runs `web-ext sign --channel=listed`; AMO signs the package and review starts.
+
+Uploads never publish by themselves: Chrome needs `:publish`, Edge needs the submission call, and AMO's listed version goes through review. A live run refuses to start when a required value is missing, and the tool never prints a secret.
+
+`.github/workflows/publish.yml` runs the validator first, then the same tool for the store chosen with **Run workflow**. Add the values above as repository secrets (IDs may be repository variables instead). The workflow never runs on a push.
 
 ## Project layout
 
 ```text
 src/     service worker, side panel, options page, content script, provider adapters, shared libraries
-tools/   build, release packaging, source checks, store screenshots, e2e harness
-store/   store listing text and screenshots
+tools/   build, release packaging, validation, store listing, publishing, store screenshots, e2e harness
+store/   listing.json source, generated listing.md, requirements, screenshots and promo art
 test/    node:test unit tests
 ```
 

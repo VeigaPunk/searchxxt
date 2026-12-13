@@ -7,6 +7,36 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-12
+
+### Added
+
+- Per-store submission bundles: `npm run release` now writes `dist/submission/{chrome,edge,firefox}/` with the exact package zip, a `listing.json` holding every form field, the images that store accepts, and a `CHECKLIST.md`.
+- `tools/store-listing.mjs` and `store/listing.json` as the single source of listing copy. `store/listing.md` is generated from it; release fails when the two drift apart.
+- `tools/validate-packages.mjs`: checks every zip for `manifest.json` at the root, version agreement with `package.json` and the listing, manifest-referenced files, declared icon pixel sizes read from PNG headers, forbidden development files, per-store package and text limits, Chrome/Edge vs Firefox manifest keys, the gecko id and data-collection declaration; runs `web-ext lint` on the Firefox build when available; checks every bundle image.
+- `tools/publish.mjs`: dependency-free upload/publish for Chrome Web Store API v2, Microsoft Edge Add-ons API v1.1 and AMO (`web-ext sign --channel=listed`). Dry run is the default and prints every request with credentials redacted; live mode requires environment secrets.
+- `.github/workflows/publish.yml` for a manual, per-store release from GitHub Actions, gated on the validator.
+- Store imagery: 440×280 small promo tile, 1400×560 marquee, 300×300 Edge logo, and 32/96 px manifest icons, all produced by `npm run screenshots` from the real UI and checked to their exact pixel size.
+- `dist/submission/firefox/amo-metadata.json` with the summary, category and MIT license that `web-ext sign` needs for the first listed version.
+- `store/REQUIREMENTS.md`: the current official image, text, package and API requirements for all three stores, with source URLs and the 2026-12-12 check date.
+- Package validation in the release workflow, and the submission bundles are uploaded as CI artifacts.
+
+### Changed
+
+- Version 0.1.1. The Edge 0.1.0 package is already in review, so no store can receive this build under an older number.
+- The extension name is now `Search — cited answers`, matching the store listing; the manifest description is the 130-character store short description.
+- The Chrome/Edge manifest declares 32 and 96 px icons; the 128 px icon (the Chrome store image) has 96 px of artwork with 16 px of transparent padding, per Chrome's guidance.
+- The Edge listing description is URL-free by design, because Partner Center rejected the 0.1.0 description for containing URLs; its content is otherwise the same.
+- README documents the submission bundles, the validator, the publish secrets and the still-pending store links; the Edge product listing URL is recorded as pending review, not live.
+
+### Security
+
+<!-- parent: hardening findings from the security review go here -->
+
+### Verified
+
+<!-- parent: real-provider, Firefox for Android and native right-click verification lines go here -->
+
 ## [0.1.0] - 2026-12-12
 
 ### Added

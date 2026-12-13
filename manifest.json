@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Search",
-  "version": "0.1.0",
-  "description": "Ask a question, get a streamed answer with numbered citations from Exa, Parallel or Brave Search.",
+  "name": "Search — cited answers",
+  "version": "0.1.1",
+  "description": "Ask a question or highlight text to get a streamed answer with numbered citations from Exa, Parallel or Brave, using your own key.",
   "minimum_chrome_version": "116",
   "permissions": ["storage", "contextMenus", "sidePanel"],
   "host_permissions": [
@@ -18,7 +18,9 @@
     "default_title": "Search",
     "default_icon": {
       "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
       "48": "icons/icon48.png",
+      "96": "icons/icon96.png",
       "128": "icons/icon128.png"
     }
   },
@@ -39,7 +41,9 @@
   ],
   "icons": {
     "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
     "48": "icons/icon48.png",
+    "96": "icons/icon96.png",
     "128": "icons/icon128.png"
   }
 }
