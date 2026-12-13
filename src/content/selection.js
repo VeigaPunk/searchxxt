@@ -9,6 +9,9 @@
 
 (() => {
   const MAX_LENGTH = 1000;
+  // Nodes one report may visit. A normal selection needs dozens; the cap keeps
+  // a page with overwhelmingly hidden text from stalling the tab.
+  const MAX_NODES = 8000;
   const DEBOUNCE_MS = 30;
   const TEXT_NODE = 3;
   const ELEMENT_NODE = 1;
@@ -235,7 +238,10 @@
 
   /** Returns true once enough text has been collected to stop the walk. */
   function walk(node, range, state) {
-    if (!node || state.total >= MAX_LENGTH) return true;
+    if (!node || state.total >= MAX_LENGTH || state.budget <= 0) return true;
+    // Hidden text never adds to the length total, so an adversarial page could
+    // otherwise make one selectionchange walk an arbitrarily large DOM.
+    state.budget -= 1;
     if (node.nodeType === TEXT_NODE) {
       if (!range.intersectsNode(node)) return false;
       const value = node.nodeValue ?? "";
@@ -258,7 +264,14 @@
   }
 
   function collect(selection) {
-    const state = { parts: [], total: 0, lastBlock: null, styles: new Map(), hidden: new Map() };
+    const state = {
+      parts: [],
+      total: 0,
+      budget: MAX_NODES,
+      lastBlock: null,
+      styles: new Map(),
+      hidden: new Map(),
+    };
     for (let index = 0; index < selection.rangeCount; index += 1) {
       const range = selection.getRangeAt(index);
       if (!range || range.collapsed) continue;

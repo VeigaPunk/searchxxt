@@ -428,6 +428,19 @@ test("the reported question is capped at 1000 characters", () => {
   assert.equal(reportedText(page).length, 1000);
 });
 
+test("an overwhelmingly hidden selection reports nothing instead of stalling", () => {
+  const page = createInstrumentedPage();
+  const wrapper = page.el("div", { style: { display: "none" } });
+  for (let index = 0; index < 9000; index += 1) {
+    wrapper.append(page.el("span", {}, page.text(`hidden ${index} `)));
+  }
+  page.body.append(wrapper, page.el("p", {}, page.text("visible tail")));
+
+  // The node budget runs out inside the hidden subtree; the walk must stop
+  // there rather than traverse a page-sized hidden DOM on every selection.
+  assert.equal(reportedText(page), "");
+});
+
 test("a selection-change report fires once and carries the cleaned text", () => {
   const page = createInstrumentedPage();
   page.body.append(page.el("p", {}, page.text("One two three four.")));
