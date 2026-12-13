@@ -61,45 +61,116 @@ web-ext lint --source-dir <dist-firefox>
 
 Clean for the Firefox target: 0 errors, 0 warnings, 0 notices.
 
-## Firefox for Android — status: environment-blocked, partially verified
+## Native context menu — Chromium and Firefox desktop
 
-What was actually done (emulator `sdk_gphone64_x86_64`, Android 16):
+`verify.mjs` checks the menu state and then calls the product's click handler itself,
+because Playwright cannot click a browser menu. `native-menu.mjs` goes one step
+further and drives the **real native menu**:
 
-- Downloaded the official Mozilla `fenix-162.0.multi.android-x86_64.apk` from
-  ftp.mozilla.org and installed it on emulator-5596 (`versionName=162.0`).
-- Built the Android target (`manifestFor("firefox-android")`): no `sidebar_action`,
-  `background.scripts` event page, `gecko_android.strict_min_version=142.0`.
-- `web-ext run -t firefox-android --adb-device emulator-5596 --firefox-apk org.mozilla.firefox`
-  recognised the device, stopped and relaunched Firefox, and built the extension —
-  the web-ext Android toolchain itself works.
+```
+export PATH="$HOME/.local/share/fnm/aliases/default/bin:$PATH"
+NODE_PATH=$(npm root -g) xvfb-run -a -s "-screen 0 1600x1000x24" node tools/e2e/native-menu.mjs
+```
 
-What blocked the full smoke pass:
+- Chromium: real mouse drag over the fixture paragraph, real right-click via
+  Playwright on the X11 display, `import -window root` screenshot, menu region found
+  by pixel diff, tesseract TSV locates the `Search “…” with Exa` row, and
+  `xdotool mousemove/click` activates it. The side panel is then read over CDP:
+  `search.pendingQuery`, the panel request to `api.exa.ai/answer`, the rendered
+  answer, citation pills and two sources. A second phase repeats the right-click on
+  the 8-character fixture: the menu opens, OCR finds **no** Search/Exa row, and the
+  popup is one row shorter.
+- Firefox desktop: geckodriver/Marionette loads the Firefox target, a real X11
+  right-click opens the native menu, OCR finds the item, and the real sidebar
+  renders the mock answer. Firefox's menu popup does not accept synthesized pointer
+  clicks under Xvfb (`xdotool getmouselocation` reports `window:0`), so the item is
+  activated with `End` + `Return`; the menu itself is the browser's real native menu.
 
-- The run then waits for Firefox's **Remote Debugging Server**, which requires
-  enabling *Settings → Developer Tools → Remote debugging via USB* in the app UI.
-  While tapping through the first-run onboarding, emulator-5596 crashed and
-  disappeared from `adb devices`.
-- The only remaining emulator (5590) refused the APK with
-  `INSTALL_FAILED_INSUFFICIENT_STORAGE`, and its data could not be cleared because
-  it hosts another task's clone setup.
+Requires `xdotool`, ImageMagick, `tesseract`, `xorg-xwininfo` and `xorg-xdpyinfo`.
+Evidence default: `/fast/scratch/searchxxt-store/verify/evidence/native-menu/`
+(`01-menu-nine.png`, `02-panel-opened.png`, `03-menu-eight.png`, `04-menu-long.png`,
+`05-panel-long.png`, the Firefox pair, OCR TSVs and `native-menu-results.json`).
+Last run: **38/38 checks passed** (30 Chromium + 8 Firefox).
 
-So **no Android pass/fail is claimed**. The desktop code paths Android relies on
-are in place and unit-tested: `browser-api.js` detects the missing sidebar/side
-panel and falls back to opening `src/sidepanel.html` in a normal tab
-(`openPanel` → `tabs.create`), the background skips context-menu wiring when
-`contextMenus` is absent (Android has none), and the toolbar action opens that tab.
+## Firefox for Android — verified on emulator-5592
 
-### Manual Android checklist (when a stable emulator/device is available)
+The Android target is verified end to end on a real Fenix build. Harness:
 
-1. Install Firefox for Android, finish onboarding, enable
-   *Settings → Developer Tools → Remote debugging via USB*.
-2. `web-ext run -t firefox-android --adb-device <serial> --firefox-apk org.mozilla.firefox --source-dir <dist-firefox-android>`.
-3. Tap the Search toolbar action → the panel UI opens **in a full tab** (no sidebar
-   exists on Android).
-4. Open Settings (three-dot → Settings → Add-ons → Search) → paste a key, Check.
-5. Type a question in the ask bar → streamed answer with citation pills.
-6. Confirm there is no selection context-menu entry (Android has no `contextMenus`);
-   the toolbar action is the only entry point.
+```
+export PATH="$HOME/.local/share/fnm/aliases/default/bin:$PATH"
+node tools/e2e/android.mjs
+```
+
+Defaults: device `emulator-5592`, AVD `searchxxt_verify`, evidence
+`/fast/scratch/searchxxt-store/verify/android/evidence/`. `emulator-5590` and
+`emulator-5600` belong to other tasks and are refused unless
+`ALLOW_FOREIGN_DEVICE=1`.
+
+Environment used (2026-12-12):
+
+| Item | Value |
+| --- | --- |
+| Guest | `emulator-5592`, Android 16, `x86_64`, 540x960 @240 dpi |
+| AVD | `searchxxt_verify` (google_apis image, `-no-window -gpu host -memory 2048 -cores 4 -selinux permissive -writable-system`) |
+| Firefox | Mozilla Fenix **162.0**, `versionCode=2016200158`, package `org.mozilla.firefox` |
+| APK | `https://ftp.mozilla.org/pub/fenix/releases/162.0/android/fenix-162.0-android-x86_64/fenix-162.0.multi.android-x86_64.apk` |
+| APK SHA-256 | `7dc2611525fd36611ead5cf421b595b5b9b997d0992cb3ca4b447889751faf34` (144,478,303 bytes) |
+| web-ext | 10.10.0 (fnm global) |
+
+Procedure (all automated by `android.mjs`):
+
+1. `adb root`; confirm Android 16 / x86_64. Install the APK if absent.
+2. Build the Android target from `tools/browser-targets.mjs`:
+   `manifestFor("firefox-android")` (no `sidebar_action`, event page,
+   `gecko_android.strict_min_version=142.0`).
+3. Put the stand-in CA (`tools/e2e/android-proxy.mjs`, which reuses the
+   `mock-provider.mjs` CONNECT MITM) and proxy prefs
+   (`network.proxy.ssl=127.0.0.1:8080`) into the guest's Firefox profile with
+   `certutil`, then `adb reverse tcp:8080 tcp:8080`. Nothing leaves the machine.
+4. `web-ext run --target=firefox-android --android-device=emulator-5592
+   --firefox-apk=org.mozilla.firefox --source-dir=<dist-firefox-android> --no-reload`
+   installs the add-on as a temporary add-on and prints its RDP port. (This target
+   does not support `--start-url`.)
+5. Drive the real options page and panel tab over the RDP console
+   (`tools/e2e/android-rdp.mjs`): the options page, the key Check, the default
+   provider, a streamed answer, Stop, and the Android API surface. Screenshots come
+   from `adb exec-out screencap`.
+
+Last run: **23/23 checks passed**.
+
+- The options page renders all three provider cards on Android.
+- A key checked against the stand-in is stored: `Brave Search key works. Saved.`,
+  `keys.brave` and `defaultProvider=brave` in `browser.storage.local`.
+- The panel (opened from the toolbar action) renders **in a normal tab**, because
+  Android has no sidebar or side panel.
+- Asking a question streams the Brave mock answer
+  `Paris is the capital.[1] It has 2.1 million residents.` with one source and one
+  citation pill, and the stand-in records
+  `https://api.search.brave.com/res/v1/chat/completions`.
+- With the stand-in holding the stream open, **Stop** appears, ends the run and
+  shows `Stopped.` with no error.
+- `browser.contextMenus`, `browser.sidebarAction` and `browser.sidePanel` are all
+  `undefined`; `tabs` and `storage` are present; the background reports `RUNNING`
+  and logcat has no extension runtime errors.
+
+Caveats and one finding:
+
+- The temporary add-on is removed when Firefox restarts, so the harness reinstalls
+  it every run. The extension UUID is read from the profile's
+  `extensions.webextensions.uuids`.
+- **Manifest warning on Android (not fixed here, outside `tools/e2e/`):** Firefox
+  for Android does not support the `contextMenus` permission. Installing the
+  Android target logs
+  `Reading manifest: Warning processing permissions: Error processing permissions.1:
+  Value "contextMenus" must either: ...`. The add-on still loads, `contextMenus` is
+  absent at runtime and the background skips menu wiring, so this is a warning, not
+  a failure. The clean fix is to drop `contextMenus` from the `firefox-android`
+  manifest in `tools/browser-targets.mjs` (along with its `permissions` filter),
+  which is owned by the browser-targets slice, not this one.
+- Rejected-key UI was also exercised against the **real** Brave endpoint with a
+  fake key before the stand-in existed: `Brave Search didn't accept that API key.
+  Check it at api-dashboard.search.brave.com.` The automated run uses the stand-in
+  so the accepted path (stored key, streamed answer, Stop) is repeatable offline.
 
 ## Manual checklist — branded Google Chrome
 
