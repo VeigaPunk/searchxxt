@@ -21,9 +21,10 @@ Version 0.1.1 · submitted 2026-12-12. This file records what each store receive
 
 - The 0.1.0 submission that was already in review was cancelled on 2026-12-12 so the update could publish; 0.1.0 never shipped.
 - Package `edge.zip` (36 files, version 0.1.1) uploaded; package status Complete.
-- Store listing: name `Search — cited answers`, URL-free description (2,663 characters), category Productivity, language English (United States), one screenshot (`options-light-1280x800.png`), 128 px store logo, 440×280 small tile and 1400×560 marquee.
-  - The 300×300 logo from the bundle did not persist in Partner Center; the previously uploaded 128 px icon stayed and is within the documented minimum.
-  - Additional screenshots could not be added: Partner Center's uploader ignored scripted file selection. Add them from the dashboard when convenient.
+- Store listing: name `Search — cited answers`, URL-free description (2,663 characters), category Productivity, language English (United States), 128 px store logo, 440×280 small tile and 1400×560 marquee.
+- **Draft update, not yet published.** Partner Center holds an `UPDATE — 0.1.1` draft whose listing has three screenshots (`options-light`, `sidepanel`, `options-dark`). Publishing it cancels the in-review submission and starts a fresh one, so it was left unpublished; the submission now in review still carries the single screenshot it was sent with. Publish it from the overview when a review restart is acceptable.
+  - The 300×300 `edge-logo-300x300.png` upload was accepted (blob PUT 201, listing POST 200) but the listing kept rendering the package 128 px icon, which is within the documented minimum. Retry from the dashboard if a sharper store icon matters.
+  - The Partner Center session expired at the publish click, so the draft's publish step needs a fresh sign-in.
 - Privacy: single purpose, per-permission justifications, remote code = No, Authentication information and Website content declared, all three certifications, privacy policy URL.
 - Notes for certification: 1,230 characters from `fields.notesForCertification`.
 
@@ -33,4 +34,4 @@ Version 0.1.1 · submitted 2026-12-12. This file records what each store receive
 - Compatible with Firefox and Firefox for Android (the manifest marks Android explicitly).
 - Listing: name `Search — cited answers`, 185-character summary, 2,691-character description, Search Tools, MIT license, privacy policy URL, reviewer notes (1,376 characters).
 - Source code submission is not required: the package ships readable, unbundled ES modules.
-- The listing media form did not accept the scripted icon and screenshot upload, so AMO shows the default icon and no screenshots until they are added from the Developer Hub.
+- Listing media: custom 128 px icon (`3164412`) and three screenshots (`479596` side panel, `479597` options light, `479598` options dark) uploaded through AMO's own `upload_icon` and `upload_preview` endpoints; five duplicate previews from repeated upload attempts were removed. Tags `chat, privacy, search`; homepage and support URLs point at the repository.
