@@ -24,15 +24,15 @@ Store listings are not live yet. Each link below will be added when the listing 
 
 ### Chrome Web Store
 
-_Coming soon_ — the link will be added when the listing is approved.
+_Pending review, not live._ Version 0.1.1 was submitted on 2026-12-12 (item `mhddiememndedkgjfafpiiodfhidcomc`); the listing URL will be <https://chromewebstore.google.com/detail/mhddiememndedkgjfafpiiodfhidcomc>.
 
 ### Microsoft Edge Add-ons
 
-_Pending review, not live._ The listing URL will be <https://microsoftedge.microsoft.com/addons/detail/ecnoepcojiaihpanbmmhldiheondkbgk>. The Edge 0.1.0 package is in review; 0.1.1 is the next upload, and the link only works once Microsoft publishes it.
+_Pending review, not live._ Version 0.1.1 was submitted on 2026-12-12 and replaced the 0.1.0 submission under review. The listing URL will be <https://microsoftedge.microsoft.com/addons/detail/ecnoepcojiaihpanbmmhldiheondkbgk>, and it only works once Microsoft publishes it.
 
 ### Firefox Add-ons
 
-_Coming soon_ — the link will be added when AMO signs and publishes the add-on.
+_Awaiting review, not live._ Version 0.1.1 was submitted to AMO on 2026-12-12; AMO signs the package and runs review before the listing <https://addons.mozilla.org/firefox/addon/search-cited-answers/> goes live.
 
 ## Sideload
 
