@@ -1,0 +1,80 @@
+name: publish
+
+# Manual store submission. The default is a dry run that prints every request
+# with credentials redacted and sends nothing. A live run needs dry_run=false
+# and confirm=PUBLISH. Credentials come from repository secrets; see README.md
+# for where each value is obtained. No store is contacted on a push.
+
+on:
+  workflow_dispatch:
+    inputs:
+      store:
+        description: Store to publish
+        type: choice
+        options: [all, chrome, edge, firefox]
+        default: all
+      dry_run:
+        description: Dry run (print requests, send nothing)
+        type: boolean
+        default: true
+      confirm:
+        description: Type PUBLISH to allow a live upload
+        type: string
+        required: false
+        default: ""
+      notes:
+        description: Notes for certification (Edge) / submission notes
+        type: string
+        required: false
+        default: "Search store submission"
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install web-ext
+        run: npm install --global web-ext
+
+      - name: Test
+        run: npm test
+
+      - name: Build, bundle and validate
+        run: npm run release
+
+      - name: Require live confirmation
+        if: inputs.dry_run == false && inputs.confirm != 'PUBLISH'
+        run: |
+          echo "::error::a live publish requires the confirm input to be PUBLISH"
+          exit 1
+
+      - name: Publish or print the plan
+        shell: bash
+        env:
+          STORE: ${{ inputs.store }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          NOTES: ${{ inputs.notes }}
+          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+          CHROME_PUBLISHER_ID: ${{ vars.CHROME_PUBLISHER_ID || secrets.CHROME_PUBLISHER_ID }}
+          CHROME_ITEM_ID: ${{ vars.CHROME_ITEM_ID || secrets.CHROME_ITEM_ID }}
+          EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
+          EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
+          EDGE_PRODUCT_ID: ${{ vars.EDGE_PRODUCT_ID || 'bb0d37df-3552-465d-853e-1730900ba5c6' }}
+          AMO_API_KEY: ${{ secrets.AMO_API_KEY }}
+          AMO_API_SECRET: ${{ secrets.AMO_API_SECRET }}
+        run: |
+          args=(--store "$STORE" --notes "$NOTES")
+          if [ "$DRY_RUN" = "false" ]; then
+            args+=(--no-dry-run)
+          fi
+          node tools/publish.mjs "${args[@]}"

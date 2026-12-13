@@ -18,14 +18,20 @@ jobs:
         with:
           node-version: 24
 
+      - name: Install web-ext
+        run: npm install --global web-ext
+
       - name: Syntax check
         run: node tools/check.mjs
 
       - name: Test
         run: npm test
 
-      - name: Build and package
+      - name: Build, bundle and validate
         run: npm run release
+
+      - name: Validate packages and listing
+        run: node tools/validate-packages.mjs
 
       - uses: actions/upload-artifact@v4
         with:
@@ -33,6 +39,8 @@ jobs:
           path: |
             dist/*.zip
             dist/release.json
+            dist/SHA256SUMS
+            dist/submission/**
           if-no-files-found: error
           retention-days: 14
 
@@ -54,4 +62,4 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --generate-notes
-          gh release upload "$GITHUB_REF_NAME" dist/*.zip dist/release.json --clobber
+          gh release upload "$GITHUB_REF_NAME" dist/*.zip dist/release.json dist/SHA256SUMS --clobber

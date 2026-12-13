@@ -1,0 +1,283 @@
+{
+  "schemaVersion": 1,
+  "version": "0.1.1",
+  "updated": "2026-12-12",
+  "name": "Search — cited answers",
+  "language": "English",
+  "urls": {
+    "homepage": "https://github.com/VeigaPunk/searchxxt",
+    "support": "https://github.com/VeigaPunk/searchxxt/issues",
+    "privacy": "https://github.com/VeigaPunk/searchxxt/blob/main/PRIVACY.md",
+    "repository": "https://github.com/VeigaPunk/searchxxt",
+    "license": "https://github.com/VeigaPunk/searchxxt/blob/main/LICENSE"
+  },
+  "license": {
+    "name": "MIT",
+    "copyright": "Copyright (c) 2026 VeigaPunk"
+  },
+  "singlePurpose": "Search lets you ask a question, or search text you have highlighted, and shows a streamed answer with numbered citations from the one provider you configure.",
+  "remoteCode": "No remote code is used. All HTML, CSS and JavaScript ships inside the package. The extension has no eval, no new Function, no remote script tags, no remotely hosted modules and no WebAssembly, and it never downloads code at runtime. Provider responses are parsed as data (text and URLs), never executed.",
+  "permissions": [
+    {
+      "permission": "storage",
+      "type": "API permission",
+      "appliesTo": [
+        "chrome",
+        "edge",
+        "firefox"
+      ],
+      "justification": "Stores one settings record in chrome.storage.local: the API keys you paste, your default provider and your minimum selection length. The same permission allows memory-only chrome.storage.session state for the context-menu decision and the handoff to the side panel. Storage access is restricted to the extension's trusted contexts, so content scripts on web pages cannot read the keys; it is used only to configure and run your searches."
+    },
+    {
+      "permission": "contextMenus",
+      "type": "API permission",
+      "appliesTo": [
+        "chrome",
+        "edge",
+        "firefox"
+      ],
+      "justification": "Adds one context-menu entry for highlighted text. The entry appears only for plain page text at least the configured minimum length; clicking it opens the side panel with that text as the question, or opens Options when no provider key is saved. No other menu items are created."
+    },
+    {
+      "permission": "sidePanel",
+      "type": "API permission",
+      "appliesTo": [
+        "chrome",
+        "edge"
+      ],
+      "justification": "Hosts the ask bar, the streamed answer and the source list in the browser's side panel. The panel opens from the toolbar button, or from a context-menu click when a provider is configured. The Firefox build does not contain this permission."
+    },
+    {
+      "permission": "https://api.exa.ai/*",
+      "type": "Host permission",
+      "appliesTo": [
+        "chrome",
+        "edge",
+        "firefox"
+      ],
+      "justification": "Lets the extension send your question and Exa API key to Exa, and run the key check. It is the only Exa host the extension contacts, and only when you search with Exa or check an Exa key."
+    },
+    {
+      "permission": "https://api.parallel.ai/*",
+      "type": "Host permission",
+      "appliesTo": [
+        "chrome",
+        "edge",
+        "firefox"
+      ],
+      "justification": "Lets the extension send your question and Parallel API key to Parallel, and run the key check. It is the only Parallel host the extension contacts, and only when you search with Parallel or check a Parallel key."
+    },
+    {
+      "permission": "https://api.search.brave.com/*",
+      "type": "Host permission",
+      "appliesTo": [
+        "chrome",
+        "edge",
+        "firefox"
+      ],
+      "justification": "Lets the extension call Brave Search Answers, its web-search digest fallback, and the key check. It is the only Brave host the extension contacts, and only when Brave Search is your provider or you check a Brave key."
+    }
+  ],
+  "permissionNotes": [
+    "The content script matches http://*/* and https://*/* because it must be able to read the current selection on any page where you might highlight text. This match pattern lives in content_scripts; it is not an additional permission.",
+    "The extension declares no tabs permission. It uses tab identifiers supplied by extension events only to track which tab a selection came from.",
+    "No permission is used for advertising, analytics or any purpose other than the ones listed above."
+  ],
+  "dataDisclosures": [
+    {
+      "category": "Authentication information",
+      "transmitted": true,
+      "purpose": "App functionality",
+      "details": "API keys for Exa, Parallel or Brave Search are stored in chrome.storage.local and sent over HTTPS only to the provider they belong to, to authenticate your request. The developer never receives them."
+    },
+    {
+      "category": "Website content",
+      "transmitted": true,
+      "purpose": "App functionality",
+      "details": "The question you type, or the text you highlight and choose to search, is sent to the one provider you selected so it can answer. The developer never receives it."
+    },
+    {
+      "category": "Personally identifiable information",
+      "transmitted": false,
+      "details": "No account, name, email address or other identifier is collected."
+    },
+    {
+      "category": "Health information",
+      "transmitted": false,
+      "details": "Not collected."
+    },
+    {
+      "category": "Financial and payment information",
+      "transmitted": false,
+      "details": "Not collected. Provider billing is handled by the provider, not the extension."
+    },
+    {
+      "category": "Personal communications",
+      "transmitted": false,
+      "details": "The extension does not read, store or transmit email, chat or other messages."
+    },
+    {
+      "category": "Location",
+      "transmitted": false,
+      "details": "Not collected."
+    },
+    {
+      "category": "Web history",
+      "transmitted": false,
+      "details": "Not collected or stored."
+    },
+    {
+      "category": "User activity",
+      "transmitted": false,
+      "details": "No analytics, telemetry or interaction tracking."
+    },
+    {
+      "category": "Website content other than the question or selection",
+      "transmitted": false,
+      "details": "Page content is not read or collected."
+    },
+    {
+      "category": "Advertising identifiers",
+      "transmitted": false,
+      "details": "Not collected and not used."
+    }
+  ],
+  "privacyStatements": [
+    "No data is sold.",
+    "No analytics or telemetry.",
+    "No advertising, profiling or data brokerage.",
+    "Data is not used or transferred for purposes unrelated to the extension's single purpose.",
+    "Data is not used to determine creditworthiness or for lending purposes.",
+    "No human review of user data by the developer, because the developer receives none."
+  ],
+  "keywords": [
+    "search",
+    "citations",
+    "answers",
+    "exa",
+    "parallel",
+    "brave",
+    "side panel"
+  ],
+  "screenshots": [
+    {
+      "file": "store/screenshots/options-light-1280x800.png",
+      "width": 1280,
+      "height": 800,
+      "caption": "Add your own API key for Exa, Parallel or Brave Search"
+    },
+    {
+      "file": "store/screenshots/sidepanel-1280x800.png",
+      "width": 1280,
+      "height": 800,
+      "caption": "Streamed answers with numbered citations and sources"
+    },
+    {
+      "file": "store/screenshots/options-dark-1280x800.png",
+      "width": 1280,
+      "height": 800,
+      "caption": "Light and dark themes follow your system setting"
+    }
+  ],
+  "promo": {
+    "smallTile": "store/promo/small-tile-440x280.png",
+    "marquee": "store/promo/marquee-1400x560.png",
+    "edgeLogo": "store/promo/edge-logo-300x300.png"
+  },
+  "stores": {
+    "chrome": {
+      "name": "Search — cited answers",
+      "shortDescription": "Ask a question or highlight text to get a streamed answer with numbered citations from Exa, Parallel or Brave, using your own key.",
+      "description": "Search is a browser extension for asking a question and reading a cited answer without leaving the page you are on.\n\nAsk in the side panel, or highlight text on any page and choose the Search entry from the right-click menu. The answer streams in as it is written, with numbered citations, and a source list with favicons, titles and domains underneath.\n\nHOW IT WORKS\n\n1. Add your own API key for Exa, Parallel or Brave Search in Options, then press Check. A key is saved only after the provider accepts it.\n2. Pick the provider you want to use. This is the only provider your questions are sent to.\n3. Ask a question from the side panel, or highlight text and use the context menu. Read the answer, follow the numbered citations, or press Stop.\n\nFEATURES\n\n- Streamed answers with numbered citations and a source list.\n- One question per answer, with no chat history to manage.\n- Context-menu search for plain page text; the entry appears only when the selection is at least as long as your minimum (9 characters by default).\n- Per-provider key check, masked key display, and a Remove button.\n- A Stop button for an answer that is still streaming.\n- Light and dark themes that follow your system setting.\n- No account, no sign-in, no history, and no project server.\n\nBRING YOUR OWN API KEY\n\nSearch does not include API keys, and it does not proxy requests through a project server. You need an account with at least one provider, and the provider bills you directly under its own terms and pricing. Create a key here:\n\n- Exa: https://dashboard.exa.ai/api-keys\n- Parallel: https://platform.parallel.ai\n- Brave Search: https://api-dashboard.search.brave.com/app/keys\n\nPRIVACY\n\nYour keys and settings stay in your browser's local extension storage on this computer. A question is sent over HTTPS only to the provider you chose, together with that provider's key. The extension has no analytics, no telemetry, no crash reporting, no browsing or search history, and no advertising identifiers. It does not sell or share data. Answers are displayed and not stored. Read the full policy: https://github.com/VeigaPunk/searchxxt/blob/main/PRIVACY.md\n\nREQUIREMENTS\n\nGoogle Chrome 116 or later, the minimum version declared in the manifest. Microsoft Edge gets its own build from the same source and uses its side panel. The Firefox build declares sidebar_action instead of sidePanel and opens the answer in the sidebar.\n\nSUPPORT\n\nQuestions and bug reports: https://github.com/VeigaPunk/searchxxt/issues\n\nSearch is an independent project. It is not affiliated with, endorsed by or sponsored by Exa, Parallel or Brave. Provider names are used only to say which services the extension can connect to.",
+      "category": "Workflow & Planning",
+      "language": "English",
+      "reviewerNotes": [
+        "Search needs an API key to produce an answer, and no credentials are bundled. Create a key with Exa, Parallel or Brave Search using the links in the description, paste it into the extension's Options page, press Check, and wait for the key to be accepted and saved.",
+        "To exercise the extension: open the toolbar button to show the side panel, type a question and submit it, then watch the answer stream. Highlight at least 9 characters of plain text (not a link or image) on a normal http:// or https:// page, open the context menu, and choose the Search entry.",
+        "Without a key, the panel shows \"Add an API key in Settings to start searching.\" and the context-menu entry reads \"Search …\" without a provider name; clicking it opens the Options page.",
+        "All API requests go only to https://api.exa.ai, https://api.parallel.ai and https://api.search.brave.com. Redirects are refused so an API key cannot be forwarded to another host. The only other network requests are provider-supplied favicon images over HTTPS, loaded when a source list renders, and pages you open by clicking a source link.",
+        "No remote code. The package contains all application code as readable, unbundled JavaScript; there is no eval, no dynamically loaded code and no remotely hosted script."
+      ],
+      "testInstructions": {
+        "username": "",
+        "password": "",
+        "additional": "Search needs an API key to answer, and none is bundled. Add a key for Exa, Parallel or Brave Search in Options, press Check, then ask in the side panel. Highlight at least 9 characters of plain text and use the context menu to test the selection flow. No test account exists; any provider account key works."
+      }
+    },
+    "edge": {
+      "name": "Search — cited answers",
+      "shortDescription": "Ask a question or highlight text to get a streamed answer with numbered citations from Exa, Parallel or Brave, using your own key.",
+      "description": "Search is a browser extension for asking a question and reading a cited answer without leaving the page you are on.\n\nAsk in the side panel, or highlight text on any page and choose the Search entry from the right-click menu. The answer streams in as it is written, with numbered citations, and a source list with favicons, titles and domains underneath.\n\nHOW IT WORKS\n\n1. Add your own API key for Exa, Parallel or Brave Search in Options, then press Check. A key is saved only after the provider accepts it.\n2. Pick the provider you want to use. This is the only provider your questions are sent to.\n3. Ask a question from the side panel, or highlight text and use the context menu. Read the answer, follow the numbered citations, or press Stop.\n\nFEATURES\n\n- Streamed answers with numbered citations and a source list.\n- One question per answer, with no chat history to manage.\n- Context-menu search for plain page text; the entry appears only when the selection is at least as long as your minimum (9 characters by default).\n- Per-provider key check, masked key display, and a Remove button.\n- A Stop button for an answer that is still streaming.\n- Light and dark themes that follow your system setting.\n- No account, no sign-in, no history, and no project server.\n\nBRING YOUR OWN API KEY\n\nSearch does not include API keys, and it does not proxy requests through a project server. You need an account with at least one provider, and the provider bills you directly under its own terms and pricing. Create a key in the provider's own developer dashboard: Exa's API keys page, Parallel's platform, or Brave Search's API dashboard.\n\nPRIVACY\n\nYour keys and settings stay in your browser's local extension storage on this computer. A question is sent over HTTPS only to the provider you chose, together with that provider's key. The extension has no analytics, no telemetry, no crash reporting, no browsing or search history, and no advertising identifiers. It does not sell or share data. Answers are displayed and not stored. The full policy, PRIVACY.md, is in the project's public repository and is linked from the extension's store listing.\n\nREQUIREMENTS\n\nMicrosoft Edge with the side panel, from the same source tree as the Chrome build. The Firefox build declares sidebar_action instead of sidePanel and opens the answer in the sidebar.\n\nSUPPORT\n\nQuestions and bug reports are welcome on the project's public issue tracker, linked from the extension's store listing.\n\nSearch is an independent project. It is not affiliated with, endorsed by or sponsored by Exa, Parallel or Brave. Provider names are used only to say which services the extension can connect to.",
+      "category": "Productivity",
+      "language": "English",
+      "reviewerNotes": [
+        "Search needs an API key to produce an answer, and no credentials are bundled. Create a key in the provider's own developer dashboard (Exa, Parallel or Brave Search), paste it into the extension's Options page, press Check, and wait for the key to be accepted and saved.",
+        "To exercise the extension: open the toolbar button to show the side panel, type a question and submit it, then watch the answer stream. Highlight at least 9 characters of plain text (not a link or image) on a normal http page, open the context menu, and choose the Search entry.",
+        "Without a key, the panel shows \"Add an API key in Settings to start searching.\" and the context-menu entry reads \"Search …\" without a provider name; clicking it opens the Options page.",
+        "All API requests go only to the three provider API hosts listed in the package manifest. Redirects are refused so an API key cannot be forwarded to another host. The only other network requests are provider-supplied favicon images over HTTPS, loaded when a source list renders, and pages you open by clicking a source link.",
+        "No remote code. The package contains all application code as readable, unbundled JavaScript; there is no eval, no dynamically loaded code and no remotely hosted script."
+      ]
+    },
+    "firefox": {
+      "name": "Search — cited answers",
+      "shortDescription": "Ask a question or highlight text and get a streamed answer with numbered citations from Exa, Parallel or Brave Search. Bring your own API key. No account, no project server, no history.",
+      "description": "Search is a Firefox extension for asking a question and reading a cited answer in the sidebar without leaving the page you are on.\n\nAsk in the sidebar, or highlight text on any page and choose the Search entry from the right-click menu. The answer streams in as it is written, with numbered citations, and a source list with favicons, titles and domains underneath.\n\nHOW IT WORKS\n\n1. Add your own API key for Exa, Parallel or Brave Search in Options, then press Check. A key is saved only after the provider accepts it.\n2. Pick the provider you want to use. This is the only provider your questions are sent to.\n3. Ask a question in the sidebar, or highlight text and use the context menu. Read the answer, follow the numbered citations, or press Stop.\n\nFEATURES\n\n- Streamed answers with numbered citations and a source list.\n- One question per answer, with no chat history to manage.\n- Context-menu search for plain page text; the entry appears only when the selection is at least as long as your minimum (9 characters by default).\n- Per-provider key check, masked key display, and a Remove button.\n- A Stop button for an answer that is still streaming.\n- Light and dark themes that follow your system setting.\n- No account, no sign-in, no history, and no project server.\n\nBRING YOUR OWN API KEY\n\nSearch does not include API keys, and it does not proxy requests through a project server. You need an account with at least one provider, and the provider bills you directly under its own terms and pricing. Create a key here:\n\n- Exa: https://dashboard.exa.ai/api-keys\n- Parallel: https://platform.parallel.ai\n- Brave Search: https://api-dashboard.search.brave.com/app/keys\n\nPRIVACY\n\nYour keys and settings stay in Firefox's local extension storage on this computer. A question is sent over HTTPS only to the provider you chose, together with that provider's key. The extension has no analytics, no telemetry, no crash reporting, no browsing or search history, and no advertising identifiers. It does not sell or share data. Answers are displayed and not stored. Read the full policy: https://github.com/VeigaPunk/searchxxt/blob/main/PRIVACY.md\n\nREQUIREMENTS\n\nFirefox with support for Manifest V3 extensions and the sidebar. The Firefox build declares sidebar_action and has no sidePanel permission.\n\nSUPPORT\n\nQuestions and bug reports: https://github.com/VeigaPunk/searchxxt/issues\n\nSearch is an independent project. It is not affiliated with, endorsed by or sponsored by Exa, Parallel or Brave. Provider names are used only to say which services the extension can connect to.",
+      "category": "Search Tools",
+      "language": "English",
+      "reviewerNotes": [
+        "Search needs an API key to produce an answer, and no credentials are bundled. Create a key with Exa, Parallel or Brave Search using the links in the description, paste it into the extension's Options page, press Check, and wait for the key to be accepted and saved.",
+        "To exercise the extension: open the toolbar button to show the sidebar, type a question and submit it, then watch the answer stream. Highlight at least 9 characters of plain text (not a link or image) on a normal http:// or https:// page, open the context menu, and choose the Search entry.",
+        "Without a key, the panel shows \"Add an API key in Settings to start searching.\" and the context-menu entry reads \"Search …\" without a provider name; clicking it opens the Options page.",
+        "All API requests go only to https://api.exa.ai, https://api.parallel.ai and https://api.search.brave.com. Redirects are refused so an API key cannot be forwarded to another host. The only other network requests are provider-supplied favicon images over HTTPS, loaded when a source list renders, and pages you open by clicking a source link.",
+        "No remote code. The package contains all application code as readable, unbundled JavaScript; there is no eval, no dynamically loaded code and no remotely hosted script.",
+        "The Firefox build declares sidebar_action and does not include the sidePanel permission or the side_panel manifest key."
+      ],
+      "dataCollection": {
+        "required": [
+          "authenticationInfo",
+          "searchTerms",
+          "websiteContent"
+        ],
+        "notes": [
+          "Authentication information: the API key for the chosen provider is transmitted to that provider to authenticate the request. It is stored locally and never sent to the developer.",
+          "Search terms: the question the user types or submits is transmitted to the provider the user selected.",
+          "Website content: the text the user highlights on a page and chooses to search is transmitted to the provider the user selected.",
+          "Do not declare none: the extension transmits these values to the selected provider at the user's request.",
+          "Do not declare analytics, telemetry, advertising or developer collection. The developer receives no data."
+        ]
+      },
+      "license": "MIT, copyright (c) 2026 VeigaPunk.",
+      "slug": "search-cited-answers",
+      "amoCategories": [
+        "search-tools"
+      ]
+    }
+  },
+  "assets": {
+    "icon128": "icons/icon128.png",
+    "manifestIcons": [
+      {
+        "file": "icons/icon16.png",
+        "size": 16
+      },
+      {
+        "file": "icons/icon32.png",
+        "size": 32
+      },
+      {
+        "file": "icons/icon48.png",
+        "size": 48
+      },
+      {
+        "file": "icons/icon96.png",
+        "size": 96
+      },
+      {
+        "file": "icons/icon128.png",
+        "size": 128
+      }
+    ],
+    "manifestIcon128": "store/icon-master-128.png"
+  },
+  "languageCode": "en-US"
+}

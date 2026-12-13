@@ -51,7 +51,7 @@ function firefoxManifest() {
     sidebar_action: {
       default_panel: "src/sidepanel.html",
       default_title: base.action?.default_title ?? base.name,
-      default_icon: { "16": "icons/icon16.png", "48": "icons/icon48.png" },
+      default_icon: { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png" },
       // Opening a sidebar the user did not ask for on install is hostile.
       open_at_install: false,
     },

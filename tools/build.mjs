@@ -225,7 +225,7 @@ function fallbackManifest(base, target) {
   // the user's API key and their question/selection to the provider they chose.
   manifest.browser_specific_settings = {
     gecko: {
-      id: "search@veigapunk.dev",
+      id: "search@searchxxt",
       strict_min_version: "140.0",
       data_collection_permissions: {
         required: ["authenticationInfo", "searchTerms", "websiteContent"],
@@ -267,7 +267,7 @@ function validateManifest(manifest, target, files) {
 }
 
 /** Every local file path a manifest points at. */
-function manifestPaths(manifest) {
+export function manifestPaths(manifest) {
   const paths = new Set();
   const add = (value) => {
     if (typeof value === "string" && value && !value.includes("://") && !value.startsWith("/")) {
