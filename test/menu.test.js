@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { decideClick, decideSelectionState } from "../src/lib/menu.js";
+import { decideClick, decideSelectionState, reportedSelectionFor } from "../src/lib/menu.js";
 
 function settingsWith(overrides = {}) {
   return {
@@ -62,6 +62,43 @@ test("decideSelectionState hides link and image contexts even with a long select
     assert.equal(state.visible, false, context);
     assert.equal(state.selectionLength, "a long enough selection".length);
   }
+});
+
+test("reportedSelectionFor prefers the exact frame's fresh report", () => {
+  const reported = new Map([
+    ["3:0", { text: "main frame text", at: 1000 }],
+    ["3:7", { text: "iframe text", at: 900 }],
+  ]);
+  assert.equal(reportedSelectionFor(reported, 3, 7, { now: 1100 }), "iframe text");
+  assert.equal(reportedSelectionFor(reported, 3, 0, { now: 1100 }), "main frame text");
+});
+
+test("reportedSelectionFor uses the tab's newest frame only when no frame is named", () => {
+  const reported = new Map([
+    ["3:0", { text: "older", at: 1000 }],
+    ["3:7", { text: "newer", at: 1200 }],
+    ["4:0", { text: "another tab", at: 1300 }],
+  ]);
+  assert.equal(reportedSelectionFor(reported, 3, undefined, { now: 1300 }), "newer");
+  // A named frame with no report of its own must not borrow the other frame's
+  // text: that would search a different selection than the click was made on.
+  assert.equal(reportedSelectionFor(reported, 3, 3, { now: 1300 }), null);
+  assert.equal(reportedSelectionFor(reported, 4, 0, { now: 1300 }), "another tab");
+});
+
+test("reportedSelectionFor ignores stale reports and missing tabs", () => {
+  const reported = new Map([["3:0", { text: "stale", at: 1000 }]]);
+  assert.equal(reportedSelectionFor(reported, 3, 0, { now: 1000 + 30_001 }), null);
+  assert.equal(reportedSelectionFor(reported, undefined, 0, { now: 1100 }), null);
+  assert.equal(reportedSelectionFor(null, 3, 0, { now: 1100 }), null);
+  assert.equal(reportedSelectionFor(new Map(), 3, 0, { now: 1100 }), null);
+});
+
+test("reportedSelectionFor returns an empty report rather than null", () => {
+  const reported = new Map([["3:0", { text: "", at: 1000 }]]);
+  // An empty report means "the page has no visible selection"; it must not be
+  // confused with "the page never reported".
+  assert.equal(reportedSelectionFor(reported, 3, 0, { now: 1100 }), "");
 });
 
 test("decideSelectionState titles the menu for each provider label", () => {

@@ -10,6 +10,8 @@ const encoder = new TextEncoder();
 const STATUS = { type: "status", message: "Searching the web" };
 const FALLBACK_INTRO =
   "Your Brave Search API key's plan doesn't include Answers, so here are the top search results instead.";
+const FALLBACK_REFUSED_MESSAGE =
+  "Your Brave Search API plan doesn't include this request. Compare plans at api-dashboard.search.brave.com.";
 
 const PLAN_REFUSAL = {
   type: "ErrorResponse",
@@ -64,6 +66,15 @@ function fetchRecorder(handler) {
     return handler(String(url), init, calls.length - 1);
   };
   return { calls, fetchImpl };
+}
+
+/** The key, and every 8-character run inside it, must be absent from what the user reads. */
+function assertNoKeyLeak(message, key) {
+  assert.ok(!message.includes(key), `message echoes the API key: ${message}`);
+  for (let start = 0; start + 8 <= key.length; start += 1) {
+    const fragment = key.slice(start, start + 8);
+    assert.ok(!message.includes(fragment), `message echoes key fragment ${fragment}: ${message}`);
+  }
 }
 
 function citation(tagBody) {
@@ -297,20 +308,85 @@ test("a plan refusal with no web results reports the empty digest", async () => 
   ]);
 });
 
-test("a plan refusal on the fallback request shows the fallback intro", async () => {
+test("OPTION_NOT_IN_PLAN on HTTP 400 falls back to the web search endpoint", async () => {
+  const webBody = {
+    web: { results: [{ type: "search_result", title: "Example", url: "https://example.com/result" }] },
+  };
+  const { events, calls } = await ask((url) =>
+    url.endsWith("/chat/completions") ? jsonResponse(PLAN_REFUSAL, 400) : jsonResponse(webBody),
+  );
+
+  assert.equal(calls.length, 2);
+  const fallback = new URL(calls[1].url);
+  assert.equal(fallback.origin + fallback.pathname, "https://api.search.brave.com/res/v1/web/search");
+  assert.match(events.at(-1).text, /top search results instead/);
+});
+
+test("a plan refusal on the fallback request reports its own message", async () => {
   const failure = await streamAsk({
     query: "What is Brave?",
     apiKey: "test-key",
     onEvent: () => {},
-    fetchImpl: async (url) =>
-      String(url).endsWith("/chat/completions")
-        ? jsonResponse(PLAN_REFUSAL, 403)
-        : jsonResponse({ error: { status: 403, code: "RESOURCE_NOT_ALLOWED" } }, 403),
+    fetchImpl: async () =>
+      jsonResponse(PLAN_REFUSAL, 400),
   }).catch((error) => error);
 
   assert.ok(failure instanceof SearchError);
   assert.equal(failure.kind, "unknown");
-  assert.equal(failure.message, FALLBACK_INTRO);
+  assert.equal(failure.message, FALLBACK_REFUSED_MESSAGE);
+});
+
+test("a 403 RESOURCE_NOT_ALLOWED is unauthorized and never falls back", async () => {
+  const resourceNotAllowed = {
+    type: "ErrorResponse",
+    error: {
+      status: 403,
+      code: "RESOURCE_NOT_ALLOWED",
+      detail: "The resource is not allowed.",
+      meta: { component: "authentication" },
+    },
+  };
+  const { calls, fetchImpl } = fetchRecorder(() => jsonResponse(resourceNotAllowed, 403));
+  const events = [];
+  const failure = await streamAsk({
+    query: "What is Brave?",
+    apiKey: "test-key",
+    onEvent: (event) => events.push(event),
+    fetchImpl,
+  }).catch((error) => error);
+
+  assert.ok(failure instanceof SearchError);
+  assert.equal(failure.kind, "unauthorized");
+  assert.equal(failure.message, "Your Brave Search API key was rejected. Check it in Settings.");
+  assert.equal(calls.length, 1, "no web search fallback request");
+  assert.deepEqual(events, [STATUS]);
+});
+
+test("an unknown failure hides the API key the provider echoes", async () => {
+  const key = "sk-brave-leak-7c1d9e3f";
+  const body = {
+    type: "ErrorResponse",
+    error: {
+      status: 400,
+      code: "VALIDATION",
+      detail: `bad request for key ${key}`,
+    },
+  };
+
+  const failure = await streamAsk({
+    query: "What is Brave?",
+    apiKey: key,
+    onEvent: () => {},
+    fetchImpl: async () => jsonResponse(body, 400),
+  }).catch((error) => error);
+
+  assert.ok(failure instanceof SearchError);
+  assert.equal(failure.kind, "unknown");
+  assert.equal(
+    failure.message,
+    "Something went wrong talking to Brave Search. bad request for key [redacted]",
+  );
+  assertNoKeyLeak(failure.message, key);
 });
 
 test("http errors map to the app's failure kinds", async () => {
@@ -370,7 +446,7 @@ test("http errors map to the app's failure kinds", async () => {
       status: 400,
       body: { error: { status: 400, code: "VALIDATION", detail: "x".repeat(300) } },
       kind: "unknown",
-      message: "x".repeat(200),
+      message: `Something went wrong talking to Brave Search. ${"x".repeat(200)}`,
     },
   ];
 
@@ -476,7 +552,7 @@ test("an abort while reading the stream is passed through unchanged", async () =
   assert.deepEqual(events, [STATUS, { type: "text", text: "partial" }]);
 });
 
-test("checkKey accepts any answer but an invalid subscription token", async () => {
+test("checkKey accepts a plan-limited or rate-limited key", async () => {
   const accepted = fetchRecorder(() => jsonResponse({ web: { results: [] } }));
   await checkKey({ apiKey: "test-key", fetchImpl: accepted.fetchImpl });
 
@@ -489,27 +565,78 @@ test("checkKey accepts any answer but an invalid subscription token", async () =
   assert.equal(accepted.calls[0].init.headers["X-Subscription-Token"], "test-key");
   assert.equal(accepted.calls[0].init.headers.Accept, "application/json");
 
-  // The same endpoint can refuse a valid key by plan; only the invalid-token code rejects.
-  const refused = fetchRecorder(() =>
-    jsonResponse({ error: { code: "OPTION_NOT_IN_PLAN" } }, 403),
-  );
-  await checkKey({ apiKey: "test-key", fetchImpl: refused.fetchImpl });
+  // A key whose plan lacks Answers, or one that is merely rate-limited, is still a key.
+  const acceptedBodies = [
+    jsonResponse({ error: { status: 403, code: "OPTION_NOT_IN_PLAN" } }, 403),
+    jsonResponse({ error: { status: 429, code: "RATE_LIMITED" } }, 429),
+  ];
+  for (const response of acceptedBodies) {
+    const { calls, fetchImpl } = fetchRecorder(() => response);
+    await checkKey({ apiKey: "test-key", fetchImpl });
+    assert.equal(calls.length, 1);
+  }
+});
 
-  const invalid = fetchRecorder(() =>
-    jsonResponse({ error: { code: "SUBSCRIPTION_TOKEN_INVALID" } }, 422),
-  );
-  await assert.rejects(
-    checkKey({ apiKey: "test-key", fetchImpl: invalid.fetchImpl }),
-    (error) => {
-      assert.ok(error instanceof SearchError);
-      assert.equal(error.kind, "unauthorized");
-      assert.equal(
-        error.message,
-        "Brave Search didn't accept that API key. Check it at api-dashboard.search.brave.com.",
-      );
-      return true;
+test("checkKey rejects the keys Brave refuses", async () => {
+  const cases = [
+    {
+      name: "invalid token",
+      status: 422,
+      // The body captured from GET /res/v1/web/search with a fake key (2026-12-12), verbatim.
+      body: {
+        error: {
+          code: "SUBSCRIPTION_TOKEN_INVALID",
+          detail: "The provided subscription token is invalid.",
+          meta: { component: "authentication" },
+          status: 422,
+        },
+        type: "ErrorResponse",
+      },
+      message: "Brave Search didn't accept that API key. Check it at api-dashboard.search.brave.com.",
     },
-  );
+    {
+      name: "no subscription",
+      status: 404,
+      body: {
+        type: "ErrorResponse",
+        error: {
+          id: "e-2",
+          status: 404,
+          code: "SUBSCRIPTION_NOT_FOUND",
+          detail: "The subscription is not found.",
+          meta: { component: "authentication" },
+        },
+      },
+      message: "Your Brave Search API key has no plan. Add one at api-dashboard.search.brave.com.",
+    },
+    {
+      name: "resource not allowed",
+      status: 403,
+      body: {
+        type: "ErrorResponse",
+        error: {
+          id: "e-3",
+          status: 403,
+          code: "RESOURCE_NOT_ALLOWED",
+          detail: "The resource is not allowed.",
+          meta: { component: "authentication" },
+        },
+      },
+      message:
+        "This API key isn't allowed to use Brave Search. Check its plan at api-dashboard.search.brave.com.",
+    },
+  ];
+
+  for (const entry of cases) {
+    const { calls, fetchImpl } = fetchRecorder(() => jsonResponse(entry.body, entry.status));
+    await assert.rejects(checkKey({ apiKey: "test-key", fetchImpl }), (error) => {
+      assert.ok(error instanceof SearchError, entry.name);
+      assert.equal(error.kind, "unauthorized", entry.name);
+      assert.equal(error.message, entry.message, entry.name);
+      return true;
+    });
+    assert.equal(calls.length, 1, entry.name);
+  }
 });
 
 test("checkKey refuses an unprintable key before asking Brave", async () => {

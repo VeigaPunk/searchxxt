@@ -88,7 +88,7 @@ test("parses inline bold, italic and code", () => {
   ]);
 });
 
-test("links only http and https destinations", () => {
+test("links only https destinations", () => {
   const [linked] = parseAnswer("Read [the docs](https://example.com/docs).", 0);
   assert.deepEqual(linked.inline, [
     text("Read "),
@@ -102,6 +102,22 @@ test("links only http and https destinations", () => {
 
   const [unsafe] = parseAnswer("[click](javascript:alert(1))", 0);
   assert.deepEqual(unsafe.inline, [text("[click](javascript:alert(1))")]);
+
+  const [plaintext] = parseAnswer("[click](http://example.com/)", 0);
+  assert.deepEqual(plaintext.inline, [text("[click](http://example.com/)")]);
+});
+
+test("a link with embedded credentials keeps the literal construct as text", () => {
+  for (const markdown of [
+    "[click](https://user:pass@example.com/)",
+    "[click](https://user@example.com/)",
+    "[click](data:text/html,hi)",
+    "[click](blob:https://example.com/1234)",
+    "[click](file:///etc/passwd)",
+  ]) {
+    const [block] = parseAnswer(markdown, 0);
+    assert.deepEqual(block.inline, [text(markdown)], markdown);
+  }
 });
 
 test("turns citation markers within range into citations", () => {

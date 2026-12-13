@@ -100,6 +100,55 @@ test("a search click opens the side panel first, then queues the question", () =
   assert.equal(typeof pending.id, "string");
 });
 
+test("the page's cleaned selection replaces the browser's raw selectionText", () => {
+  const { calls, api } = fakeChrome();
+  // Chrome's info carries every visible character plus a hidden span's text.
+  const outcome = runMenuClick(
+    click("Visible hidden text that is long enough"),
+    { windowId: 7 },
+    { settings: settings(), chrome: api, selection: "Visible text that is long enough" },
+  );
+  assert.equal(outcome, "search");
+  assert.equal(calls[1][1][PENDING_QUERY_KEY].query, "Visible text that is long enough");
+});
+
+test("a cleaned selection under the threshold hides the menu even when the raw text is long", () => {
+  const { calls, api } = fakeChrome();
+  const outcome = runMenuClick(click("123456789 plus hidden text"), { windowId: 7 }, {
+    settings: settings(),
+    chrome: api,
+    selection: "12345678",
+  });
+  assert.equal(outcome, "ignored");
+  assert.deepEqual(calls, [["contextMenus.update", MENU_ID, { visible: false }]]);
+});
+
+test("without a page report the click falls back to the browser's selectionText", () => {
+  for (const selection of [undefined, null]) {
+    const { calls, api } = fakeChrome();
+    const outcome = runMenuClick(click("  a long enough selection  "), { windowId: 7 }, {
+      settings: settings(),
+      chrome: api,
+      selection,
+    });
+    assert.equal(outcome, "search", String(selection));
+    assert.equal(calls[1][1][PENDING_QUERY_KEY].query, "a long enough selection");
+  }
+});
+
+test("an empty page report wins over the browser's raw selectionText", () => {
+  const { calls, api } = fakeChrome();
+  // Only hidden text was selected, so the page reports nothing even though
+  // Chrome's info carried the full raw text.
+  const outcome = runMenuClick(click("Hidden paragraph that is plenty long"), { windowId: 7 }, {
+    settings: settings(),
+    chrome: api,
+    selection: "",
+  });
+  assert.equal(outcome, "ignored");
+  assert.deepEqual(calls, [["contextMenus.update", MENU_ID, { visible: false }]]);
+});
+
 test("the question is still queued when the side panel refuses to open", async () => {
   const { calls, api } = fakeChrome({ openRejects: true });
   const logged = [];

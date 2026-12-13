@@ -11,7 +11,7 @@ import {
   normalizeSettings,
 } from "./lib/storage.js";
 import { MENU_STATE_KEY, createMenuState } from "./lib/session.js";
-import { decideSelectionState } from "./lib/menu.js";
+import { decideSelectionState, reportedSelectionFor } from "./lib/menu.js";
 import { MENU_ID } from "./lib/menu-ids.js";
 import { runMenuClick } from "./lib/menu-click.js";
 
@@ -191,7 +191,16 @@ api.tabs.onRemoved.addListener((tabId) => {
 api.contextMenus.onClicked?.addListener((info, tab) => {
   // Cached settings, not a storage read: the click's user gesture must still be
   // live when the panel is opened.
-  runMenuClick(info, tab, { settings: settingsNow(), chrome: api, log: console.warn });
+  runMenuClick(info, tab, {
+    settings: settingsNow(),
+    chrome: api,
+    // The browser's `info.selectionText` includes hidden text; the page's
+    // cleaned report is the question that must be sent and shown. No report
+    // means no proven-visible text, so the click is ignored rather than sent
+    // unfiltered.
+    selection: reportedSelectionFor(lastSelections, tab?.id, info?.frameId) ?? "",
+    log: console.warn,
+  });
 });
 
 // Chrome/Edge open their side panel through setPanelBehavior (see createMenu).

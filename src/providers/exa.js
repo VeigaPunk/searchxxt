@@ -4,6 +4,7 @@
 // a refreshed credential.
 
 import { EVENT, SearchError, assertPrintableKey } from "../lib/contract.js";
+import { withDetail } from "../lib/errors.js";
 import { providerFetch, readJsonObject } from "../lib/http.js";
 import { readSse } from "../lib/sse.js";
 
@@ -17,7 +18,6 @@ const ACCEPT_JSON = "application/json";
 const SEARCHING = "Searching the web";
 const MAX_QUERY_LENGTH = 4000;
 const MAX_SNIPPET = 300;
-const MAX_ERROR_MESSAGE = 200;
 const SYSTEM_PROMPT =
   "Answer in clear Markdown. Lead with the direct answer, then add brief supporting detail. " +
   "Use short paragraphs; use headings and lists only when they make the answer easier to scan.";
@@ -53,7 +53,7 @@ export async function streamAsk({ query, apiKey, signal, onEvent, fetchImpl = fe
 
   const { url, init } = requestFor(query, apiKey);
   const response = await providerFetch(fetchImpl, url, { ...init, signal }, LABEL);
-  if (!response.ok) throw await httpFailure(response);
+  if (!response.ok) throw await httpFailure(response, apiKey);
 
   // `readSse` dispatches payloads synchronously, so the events reach `onEvent` in
   // stream order; a promise it returns is awaited once the stream ends.
@@ -67,7 +67,7 @@ export async function streamAsk({ query, apiKey, signal, onEvent, fetchImpl = fe
   let failure = null;
   try {
     await readSse(response, (payload) => {
-      textSeen = handleAnswerPayload(payload, textSeen, emit);
+      textSeen = handleAnswerPayload(payload, textSeen, emit, apiKey);
     });
   } catch (error) {
     failure = error;
@@ -95,11 +95,11 @@ export async function checkKey({ apiKey, signal, fetchImpl = fetch }) {
 }
 
 /** Feeds one SSE payload; returns whether answer text has been emitted so far. */
-function handleAnswerPayload(payload, textSeen, emit) {
+function handleAnswerPayload(payload, textSeen, emit, apiKey) {
   if (!payload.trim()) return textSeen;
   const chunk = parseJsonObject(payload);
   if (!chunk) return textSeen;
-  if (chunk.tag === "ERROR") throw errorChunkFailure(chunk);
+  if (chunk.tag === "ERROR") throw errorChunkFailure(chunk, apiKey);
 
   let seen = textSeen;
   if (Array.isArray(chunk.choices)) {
@@ -140,21 +140,23 @@ function citationSource(element) {
   return source;
 }
 
-function errorChunkFailure(chunk) {
+function errorChunkFailure(chunk, apiKey) {
   const error = chunk.payload?.error;
   const code = Number.isInteger(error?.code) ? error.code : null;
-  const message = errorMessage(error?.message);
-  // A rejection is always the fixed sentence; other codes prefer the stream's message.
+  const detail = stringField(error, "message");
+  const options = { secrets: [apiKey] };
+  // A rejection is always the fixed sentence; a server or unknown stream failure
+  // carries a short sanitized detail so the user has something to act on.
   if (code === 401) return new SearchError("unauthorized", UNAUTHORIZED_MESSAGE);
-  if (code === 402) return new SearchError("out_of_credits", message ?? OUT_OF_CREDITS_MESSAGE);
-  if (code === 429) return new SearchError("rate_limited", message ?? RATE_LIMITED_MESSAGE);
+  if (code === 402) return new SearchError("out_of_credits", OUT_OF_CREDITS_MESSAGE);
+  if (code === 429) return new SearchError("rate_limited", RATE_LIMITED_MESSAGE);
   if (code !== null && code >= 500 && code <= 599) {
-    return new SearchError("server", message ?? SERVER_MESSAGE);
+    return new SearchError("server", withDetail(SERVER_MESSAGE, detail, options));
   }
-  return new SearchError("unknown", message ?? UNKNOWN_MESSAGE);
+  return new SearchError("unknown", withDetail(UNKNOWN_MESSAGE, detail, options));
 }
 
-async function httpFailure(response) {
+async function httpFailure(response, apiKey) {
   if (response.status === 401) return new SearchError("unauthorized", UNAUTHORIZED_MESSAGE);
   if (response.status === 402) return new SearchError("out_of_credits", OUT_OF_CREDITS_MESSAGE);
   if (response.status === 429) return new SearchError("rate_limited", RATE_LIMITED_MESSAGE);
@@ -162,7 +164,10 @@ async function httpFailure(response) {
     return new SearchError("server", SERVER_MESSAGE);
   }
   const body = await readJsonObject(response);
-  return new SearchError("unknown", errorMessage(body?.error) ?? UNKNOWN_MESSAGE);
+  return new SearchError(
+    "unknown",
+    withDetail(UNKNOWN_MESSAGE, stringField(body, "error"), { secrets: [apiKey] }),
+  );
 }
 
 function parseJsonObject(text) {
@@ -182,10 +187,4 @@ function stringField(object, name) {
 function nonBlank(object, name) {
   const value = stringField(object, name)?.trim();
   return value ? value : undefined;
-}
-
-function errorMessage(value) {
-  if (typeof value !== "string") return undefined;
-  const message = value.trim().slice(0, MAX_ERROR_MESSAGE);
-  return message || undefined;
 }

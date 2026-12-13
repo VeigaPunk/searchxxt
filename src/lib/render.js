@@ -2,6 +2,8 @@
 // plain objects (testable under Node, no DOM), `renderAnswer` builds those objects
 // with createElement and textContent only. No HTML string is ever parsed here.
 
+import { safeSourceUrl } from "./sources.js";
+
 const FENCE_OPEN = /^\s{0,3}(`{3,}|~{3,})(.*)$/;
 const FENCE_CLOSE = /^\s{0,3}(`{3,}|~{3,})\s*$/;
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*)$/;
@@ -227,7 +229,7 @@ function parseInline(text, maxCitation) {
     if (char === "[") {
       const link = readLink(text, index);
       if (link) {
-        const href = httpDestination(link.destination);
+        const href = safeSourceUrl(link.destination);
         if (href) {
           flushText();
           nodes.push({ type: "link", href, children: parseInline(link.label, maxCitation) });
@@ -316,17 +318,6 @@ function readLink(text, start) {
     destination: text.slice(cursor + 2, end).trim(),
     end: end + 1,
   };
-}
-
-function httpDestination(value) {
-  const destination = String(value ?? "").trim();
-  if (!destination) return null;
-  try {
-    const parsed = new URL(destination);
-    return parsed.protocol === "http:" || parsed.protocol === "https:" ? destination : null;
-  } catch {
-    return null;
-  }
 }
 
 function buildBlock(doc, block, options) {
@@ -428,6 +419,7 @@ function appendInline(doc, parent, nodes, options) {
       link.href = node.href;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
+      link.referrerPolicy = "no-referrer";
       // The link text is the provider's; show where it really goes.
       link.title = node.href;
       appendInline(doc, link, node.children, options);

@@ -5,6 +5,7 @@
 import { PROVIDERS, PROVIDER_IDS, SearchError, keyPreview } from "./lib/contract.js";
 import { configuredProviders, createSettingsStore } from "./lib/storage.js";
 import { providerModule } from "./providers/index.js";
+import { sanitizeDetail } from "./lib/errors.js";
 
 const store = createSettingsStore(chrome.storage.local);
 
@@ -251,7 +252,10 @@ async function handleCheck(row) {
     row.input.setAttribute("aria-invalid", "true");
     setStatus(
       row.status,
-      error instanceof SearchError ? error.message : "The check failed. Check your connection and try again.",
+      sanitizeDetail(
+        error instanceof SearchError ? error.message : "The check failed. Check your connection and try again.",
+        { max: 400, secrets: [apiKey] },
+      ) || "The check failed. Check your connection and try again.",
       "error",
     );
     return;

@@ -8,15 +8,22 @@ import { PENDING_QUERY_KEY, createPendingQuery } from "./session.js";
 /**
  * @param {{ menuItemId?: string, selectionText?: string }} info
  * @param {{ windowId?: number }} tab
- * @param {{ settings: object, chrome: typeof chrome, log?: (message: string, error?: unknown) => void }} deps
+ * @param {{ settings: object, chrome: typeof chrome, selection?: string, log?: (message: string, error?: unknown) => void }} deps
+ *   `selection` is the cleaned selection the page reported for this frame. It
+ *   replaces `info.selectionText` (which the browser copies verbatim, hidden
+ *   text included) when the page's report is available.
  * @returns {"ignored" | "options" | "search"}
  */
 export function runMenuClick(info, tab, deps) {
   const { settings, chrome: api } = deps;
   const log = deps.log ?? (() => {});
+  // null means "the page never reported"; an empty string is a real report of
+  // no visible text, which must win over the browser's raw selection.
+  const reported = typeof deps.selection === "string" ? deps.selection : null;
+  const clickInfo = reported === null ? info : { ...info, selectionText: reported };
 
   if (info?.menuItemId !== MENU_ID) return "ignored";
-  const decision = decideClick(info, settings);
+  const decision = decideClick(clickInfo, settings);
   if (decision.action === "ignore") {
     // The selection shrank between the menu being built and the click.
     update(api, { visible: false }, log);

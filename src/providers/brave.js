@@ -2,6 +2,7 @@
 // key whose plan lacks Answers needs. The key travels straight from the extension to Brave.
 
 import { SearchError, assertPrintableKey } from "../lib/contract.js";
+import { withDetail } from "../lib/errors.js";
 import { providerFetch, readJsonObject, readErrorText } from "../lib/http.js";
 import { readSse } from "../lib/sse.js";
 import { AnswerStreamParser, readableTitle } from "../lib/brave-parser.js";
@@ -18,14 +19,19 @@ const MAX_QUERY_LENGTH = 4000;
 const MAX_SEARCH_QUERY_LENGTH = 400;
 const MAX_QUERY_WORDS = 50;
 const MAX_SNIPPET = 300;
-const MAX_ERROR_DETAIL = 200;
 
 const FALLBACK_INTRO =
   "Your Brave Search API key's plan doesn't include Answers, so here are the top search results instead.";
+const FALLBACK_REFUSED_MESSAGE =
+  "Your Brave Search API plan doesn't include this request. Compare plans at api-dashboard.search.brave.com.";
 const FALLBACK_NO_RESULTS = "Brave Search found no results for this question.";
 const UNAUTHORIZED_MESSAGE = "Your Brave Search API key was rejected. Check it in Settings.";
 const INVALID_KEY_MESSAGE =
   "Brave Search didn't accept that API key. Check it at api-dashboard.search.brave.com.";
+const NO_PLAN_MESSAGE =
+  "Your Brave Search API key has no plan. Add one at api-dashboard.search.brave.com.";
+const KEY_FORBIDDEN_MESSAGE =
+  "This API key isn't allowed to use Brave Search. Check its plan at api-dashboard.search.brave.com.";
 const OUT_OF_CREDITS_MESSAGE =
   "Your Brave Search API plan has used up its credits or usage limit. Add credits or raise the limit, then try again.";
 const RATE_LIMITED_MESSAGE = "Brave Search is rate-limiting requests. Try again in a moment.";
@@ -89,7 +95,7 @@ export async function streamAsk({ query, apiKey, signal, onEvent, fetchImpl = gl
   const { url, init } = requestFor(query, apiKey);
   const response = await providerFetch(fetchImpl, url, { ...init, signal }, "Brave Search");
   if (!response.ok) {
-    const outcome = classify(braveError(await readErrorText(response)), response.status);
+    const outcome = classify(braveError(await readErrorText(response)), response.status, apiKey);
     if (outcome.planRefusal) {
       await searchFallback();
       return;
@@ -132,7 +138,7 @@ export async function streamAsk({ query, apiKey, signal, onEvent, fetchImpl = gl
     if (payload.trim() === "" || payload === "[DONE]") return;
     const chunk = parseJsonObject(payload);
     if (!chunk) return;
-    if (isObject(chunk.error)) throwStreamFailure(chunk.error);
+    if (isObject(chunk.error)) throwStreamFailure(chunk.error, apiKey);
     if (!Array.isArray(chunk.choices)) return;
     for (const element of chunk.choices) {
       const delta = isObject(element) ? element.delta : null;
@@ -168,8 +174,8 @@ export async function streamAsk({ query, apiKey, signal, onEvent, fetchImpl = gl
 }
 
 /**
- * Checks a pasted key with the cheapest authenticated read. Keys are plan-scoped, so only
- * Brave's invalid-token answer rejects; anything else accepts the key.
+ * Checks a pasted key with the cheapest authenticated read. A plan-limited key is still a key,
+ * so only Brave's invalid-token, no-subscription and not-authorized answers reject it.
  */
 export async function checkKey({ apiKey, signal, fetchImpl = globalThis.fetch }) {
   assertPrintableKey(apiKey, "Brave Search");
@@ -185,7 +191,18 @@ export async function checkKey({ apiKey, signal, fetchImpl = globalThis.fetch })
   );
   const body = await readJsonObject(response);
   const error = isObject(body?.error) ? body.error : null;
-  if (error?.code === "SUBSCRIPTION_TOKEN_INVALID") {
+  const code = stringValue(error?.code);
+  if (code === "SUBSCRIPTION_NOT_FOUND" || response.status === 404) {
+    throw new SearchError("unauthorized", NO_PLAN_MESSAGE);
+  }
+  if (code === "RESOURCE_NOT_ALLOWED") {
+    throw new SearchError("unauthorized", KEY_FORBIDDEN_MESSAGE);
+  }
+  if (
+    code === "SUBSCRIPTION_TOKEN_INVALID" ||
+    response.status === 401 ||
+    response.status === 422
+  ) {
     throw new SearchError("unauthorized", INVALID_KEY_MESSAGE);
   }
 }
@@ -203,8 +220,8 @@ async function fallbackAnswer({ query, apiKey, signal, fetchImpl }) {
     "Brave Search",
   );
   if (!response.ok) {
-    const outcome = classify(braveError(await readErrorText(response)), response.status);
-    if (outcome.planRefusal) throw new SearchError("unknown", FALLBACK_INTRO);
+    const outcome = classify(braveError(await readErrorText(response)), response.status, apiKey);
+    if (outcome.planRefusal) throw new SearchError("unknown", FALLBACK_REFUSED_MESSAGE);
     throw outcome.error;
   }
   const sources = parseWebSources(await readJsonObject(response));
@@ -293,7 +310,7 @@ function clean(value) {
   return text || null;
 }
 
-function throwStreamFailure(error) {
+function throwStreamFailure(error, apiKey) {
   const outcome = classify(
     {
       status: intValue(error.status),
@@ -301,6 +318,7 @@ function throwStreamFailure(error) {
       detail: stringValue(error.detail),
     },
     null,
+    apiKey,
     true,
   );
   if (outcome.planRefusal) throw new PlanRefusal();
@@ -308,29 +326,44 @@ function throwStreamFailure(error) {
 }
 
 /**
- * Maps a Brave error to a plan refusal or to the user-facing failure, matching the app: a code
- * outranks the HTTP status because Brave answers 401 for a plan restriction and 422 for a bad key.
+ * Maps a Brave error to a plan refusal or to the user-facing failure. A code outranks the HTTP
+ * status: the Answers and Web Search tables give OPTION_NOT_IN_PLAN for a plan without the
+ * endpoint, 422 SUBSCRIPTION_TOKEN_INVALID for a key Brave does not know, 404
+ * SUBSCRIPTION_NOT_FOUND for a key without a plan, and 403 RESOURCE_NOT_ALLOWED for a key that is
+ * not authorized for the resource. Only OPTION_NOT_IN_PLAN is a plan refusal; every other 403 is
+ * an authorization failure.
  */
-function classify(error, httpStatus, defaultServer = false) {
+function classify(error, httpStatus, apiKey, defaultServer = false) {
   const code = typeof error.code === "string" ? error.code.trim() : "";
+  if (code === "OPTION_NOT_IN_PLAN") return { planRefusal: true };
+  if (code === "SUBSCRIPTION_NOT_FOUND") {
+    return { error: new SearchError("unauthorized", NO_PLAN_MESSAGE) };
+  }
+  if (code === "RESOURCE_NOT_ALLOWED") {
+    return { error: new SearchError("unauthorized", UNAUTHORIZED_MESSAGE) };
+  }
   let status = error.status ?? httpStatus;
   if (code === "SUBSCRIPTION_TOKEN_INVALID") status = 401;
-  else if (code === "OPTION_NOT_IN_PLAN" || code === "RESOURCE_NOT_ALLOWED") status = 403;
-  else if (code === "QUOTA_LIMITED") status = 402;
-  else if (code === "RATE_LIMITED") status = 429;
-  if (status === 401) return { error: new SearchError("unauthorized", UNAUTHORIZED_MESSAGE) };
-  if (status === 403) return { planRefusal: true };
+  else if (
+    code === "QUOTA_LIMITED" ||
+    code === "USAGE_LIMIT_EXCEEDED" ||
+    code === "CREDIT_EXHAUSTED"
+  ) {
+    status = 402;
+  } else if (code === "RATE_LIMITED") status = 429;
+  if (status === 401 || status === 403 || status === 422) {
+    return { error: new SearchError("unauthorized", UNAUTHORIZED_MESSAGE) };
+  }
   if (status === 402) return { error: new SearchError("out_of_credits", OUT_OF_CREDITS_MESSAGE) };
   if (status === 429) return { error: new SearchError("rate_limited", RATE_LIMITED_MESSAGE) };
   if (defaultServer || (status !== null && status >= 500 && status <= 599)) {
     return { error: new SearchError("server", SERVER_MESSAGE) };
   }
-  return { error: new SearchError("unknown", unknownMessage(error.detail)) };
+  return { error: new SearchError("unknown", unknownMessage(error.detail, apiKey)) };
 }
 
-function unknownMessage(detail) {
-  const text = String(detail ?? "").trim().slice(0, MAX_ERROR_DETAIL);
-  return text || UNKNOWN_MESSAGE;
+function unknownMessage(detail, apiKey) {
+  return withDetail(UNKNOWN_MESSAGE, detail, { secrets: [apiKey] });
 }
 
 function braveError(body) {
