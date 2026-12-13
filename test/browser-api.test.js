@@ -4,7 +4,13 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PANEL_PAGE, createBrowserApi, resolveNamespace } from "../src/lib/browser-api.js";
+import {
+  PANEL_PAGE,
+  SELECTION_REQUEST,
+  TAB_HASH,
+  createBrowserApi,
+  resolveNamespace,
+} from "../src/lib/browser-api.js";
 
 function eventStub() {
   const listeners = [];
@@ -144,6 +150,59 @@ function firefoxNamespace() {
   };
 }
 
+/**
+ * Safari: `browser` with callback-or-promise APIs, no sidePanel, no
+ * sidebarAction, a manifest whose toolbar action is the panel page. macOS has
+ * menus; iOS does not (`ios: true`).
+ */
+function safariNamespace({ ios = false, openPopup = async () => {} } = {}) {
+  const calls = [];
+  const ns = {
+    calls,
+    runtime: {
+      onInstalled: eventStub(),
+      onStartup: eventStub(),
+      onMessage: eventStub(),
+      getURL: (path) => `safari-web-extension://uuid/${path}`,
+      getManifest: () => ({ action: { default_popup: PANEL_PAGE } }),
+      async openOptionsPage() {},
+      async sendMessage() {},
+    },
+    storage: { local: areaStub(), session: areaStub(), onChanged: eventStub() },
+    action: {
+      onClicked: eventStub(),
+      async openPopup() {
+        calls.push(["action.openPopup"]);
+        return openPopup();
+      },
+    },
+    tabs: {
+      onUpdated: eventStub(),
+      onRemoved: eventStub(),
+      async create(properties) {
+        calls.push(["tabs.create", properties]);
+      },
+      async query(query) {
+        calls.push(["tabs.query", query]);
+        return [{ id: 42 }];
+      },
+      async sendMessage(tabId, message, options) {
+        calls.push(["tabs.sendMessage", tabId, message, options]);
+        return { text: "highlighted words" };
+      },
+    },
+  };
+  if (!ios) {
+    ns.contextMenus = {
+      async create() {},
+      async update() {},
+      async removeAll() {},
+      onClicked: eventStub(),
+    };
+  }
+  return ns;
+}
+
 /** Firefox for Android: no sidebar, no context menus, no side panel. */
 function androidNamespace() {
   const ns = firefoxNamespace();
@@ -263,6 +322,65 @@ test("Android Firefox: the panel falls back to a normal tab", async () => {
   await api.sidePanel.open();
   assert.deepEqual(ns.calls.at(-1), ["tabs.create", { url: `moz-extension://uuid/${PANEL_PAGE}` }]);
   await assert.rejects(api.contextMenus.create({ id: "x" }), /no context-menu API/);
+});
+
+test("Safari: the panel is the toolbar popup, opened by action.openPopup", async () => {
+  const ns = safariNamespace();
+  const api = createBrowserApi(ns);
+  assert.equal(api.hasPopup, true);
+  assert.equal(api.hasSidePanel, false);
+  assert.equal(api.hasSidebar, false);
+  assert.equal(api.hasMenus, true);
+  // The context-menu click handler goes through the sidePanel shim.
+  await api.sidePanel.open({ windowId: 3 });
+  assert.deepEqual(ns.calls, [["action.openPopup"]]);
+  assert.equal(await api.openPanelOnActionClick(), false);
+});
+
+test("Safari: a refused openPopup opens the same page in a tab, marked as a tab", async () => {
+  const ns = safariNamespace({ openPopup: () => Promise.reject(new Error("not allowed")) });
+  const api = createBrowserApi(ns);
+  await api.openPanel();
+  assert.deepEqual(ns.calls, [
+    ["action.openPopup"],
+    ["tabs.create", { url: `safari-web-extension://uuid/${PANEL_PAGE}${TAB_HASH}` }],
+  ]);
+
+  const legacy = safariNamespace();
+  delete legacy.action.openPopup;
+  await createBrowserApi(legacy).openPanel();
+  assert.deepEqual(legacy.calls, [["tabs.create", { url: `safari-web-extension://uuid/${PANEL_PAGE}${TAB_HASH}` }]]);
+});
+
+test("Safari on iOS: no menus, and the popup reads the active tab's top-frame selection", async () => {
+  const ns = safariNamespace({ ios: true });
+  const api = createBrowserApi(ns);
+  assert.equal(api.hasMenus, false);
+  assert.equal(await api.activeSelection(), "highlighted words");
+  assert.deepEqual(ns.calls, [
+    ["tabs.query", { active: true, currentWindow: true }],
+    ["tabs.sendMessage", 42, { type: SELECTION_REQUEST }, { frameId: 0 }],
+  ]);
+});
+
+test("activeSelection is empty when the tab has no content script", async () => {
+  const ns = safariNamespace({ ios: true });
+  ns.tabs.sendMessage = async () => {
+    throw new Error("Could not establish connection. Receiving end does not exist.");
+  };
+  assert.equal(await createBrowserApi(ns).activeSelection(), "");
+
+  const noTab = safariNamespace({ ios: true });
+  noTab.tabs.query = async () => [];
+  assert.equal(await createBrowserApi(noTab).activeSelection(), "");
+});
+
+test("only a manifest with a toolbar popup and no side panel or sidebar has the popup surface", () => {
+  const chrome = chromeNamespace();
+  chrome.runtime.getManifest = () => ({ action: {} });
+  assert.equal(createBrowserApi(chrome).hasPopup, false);
+  assert.equal(createBrowserApi(firefoxNamespace()).hasPopup, false);
+  assert.equal(createBrowserApi(androidNamespace()).hasPopup, false);
 });
 
 test("storage areas stay promise-based on both engines", async () => {

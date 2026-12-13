@@ -6,8 +6,9 @@ import { PROVIDERS, PROVIDER_IDS, SearchError, keyPreview } from "./lib/contract
 import { configuredProviders, createSettingsStore } from "./lib/storage.js";
 import { providerModule } from "./providers/index.js";
 import { sanitizeDetail } from "./lib/errors.js";
+import { api } from "./lib/browser-api.js";
 
-const store = createSettingsStore(chrome.storage.local);
+const store = createSettingsStore(api.storage.local);
 
 /** Canonical stored settings; null until the first load finishes. */
 let settings = null;

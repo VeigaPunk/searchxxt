@@ -535,3 +535,51 @@ body:has(#question:not([hidden])) #empty-state {
     padding-right: 2px;
   }
 }
+
+/*
+ * Safari's toolbar popup (html[data-surface="popup"], set by sidepanel.js).
+ * With a mouse or trackpad it is a popover that takes its size from the page,
+ * so the page fixes one; on a touch screen it is a full-width sheet, so the
+ * page fills it and uses touch-sized targets. Media queries on pointer, not on
+ * width, because a popover's viewport is itself sized from the content.
+ */
+@media (pointer: fine) {
+  html[data-surface="popup"] body {
+    width: 420px;
+    min-height: 520px;
+    max-width: none;
+  }
+}
+
+@media (pointer: coarse) {
+  html[data-surface="popup"] body {
+    max-width: none;
+    padding: 12px 16px calc(24px + env(safe-area-inset-bottom));
+  }
+
+  /* 16 px keeps iOS from zooming the sheet when the ask bar takes focus. */
+  html[data-surface="popup"] .query {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  html[data-surface="popup"] button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  html[data-surface="popup"] .stop,
+  html[data-surface="popup"] .notice-action {
+    padding: 8px 14px;
+    font-size: 14px;
+  }
+
+  html[data-surface="popup"] .sources li {
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+
+  html[data-surface="popup"] .citation {
+    padding: 0.15em 0.55em;
+  }
+}

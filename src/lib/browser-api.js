@@ -6,6 +6,9 @@
 //   - Firefox desktop: `browser`, `sidebarAction`, an MV3 event page.
 //   - Firefox for Android: `browser`, but no side panel, no sidebar and no
 //     context menus; the panel page opens in a normal tab instead.
+//   - Safari (macOS, iOS, iPadOS): `browser`, no side panel and no sidebar, so
+//     the Safari build declares the panel page as the toolbar popup
+//     (`action.default_popup`). iOS also has no context menus.
 //
 // Everything is built synchronously, so the background can register its listeners
 // at module evaluation time, which both MV3 service workers and Firefox event
@@ -25,6 +28,12 @@ export function resolveNamespace(scope = globalThis) {
 export const PANEL_PAGE = "src/sidepanel.html";
 
 /**
+ * Fragment marking the panel page as opened in a normal tab, as opposed to the
+ * toolbar popup that shows the same page on engines that declare one.
+ */
+export const TAB_HASH = "#tab";
+
+/**
  * @param {object} ns a WebExtension namespace (`browser` or `chrome`)
  * @returns the facade used by the background, the panel and the click handler
  */
@@ -34,12 +43,17 @@ export function createBrowserApi(ns) {
   const sidebar = ns.sidebarAction ?? null;
   const sidePanel = ns.sidePanel ?? null;
   const storage = ns.storage ?? {};
+  const action = ns.action ?? null;
   // `getBrowserInfo` is Firefox-only and exists on Android too, where the
   // sidebar API is absent.
   const isFirefox = typeof ns.runtime?.getBrowserInfo === "function" || Boolean(sidebar);
   const hasMenus = Boolean(menus);
   const hasSidebar = Boolean(sidebar);
   const hasSidePanel = Boolean(sidePanel);
+  // Only a manifest that declares the panel as the toolbar popup (the Safari
+  // build) has one; then the toolbar button opens it and onClicked never fires.
+  const manifest = typeof ns.runtime?.getManifest === "function" ? ns.runtime.getManifest() : null;
+  const hasPopup = !hasSidePanel && !hasSidebar && typeof manifest?.action?.default_popup === "string";
 
   const runtime = {
     // Set only around a contextMenus callback, mirroring Chrome's convention so
@@ -109,7 +123,22 @@ export function createBrowserApi(ns) {
   function openPanel(options = {}) {
     if (hasSidePanel) return Promise.resolve(sidePanel.open({ windowId: options.windowId }));
     if (hasSidebar) return Promise.resolve(sidebar.open());
+    if (hasPopup) return openPopupOrTab();
     return Promise.resolve(ns.tabs.create({ url: ns.runtime.getURL(PANEL_PAGE) }));
+  }
+
+  /**
+   * Safari: show the toolbar popup where `action.openPopup` exists and is
+   * allowed, else the same page in a tab, marked so it lays out as a page.
+   */
+  function openPopupOrTab() {
+    const openTab = () => Promise.resolve(ns.tabs.create({ url: ns.runtime.getURL(`${PANEL_PAGE}${TAB_HASH}`) }));
+    if (typeof action?.openPopup !== "function") return openTab();
+    try {
+      return Promise.resolve(action.openPopup()).catch(openTab);
+    } catch {
+      return openTab();
+    }
   }
 
   return {
@@ -117,6 +146,7 @@ export function createBrowserApi(ns) {
     hasMenus,
     hasSidebar,
     hasSidePanel,
+    hasPopup,
     runtime,
     storage: {
       local: storageArea("local"),
@@ -169,11 +199,28 @@ export function createBrowserApi(ns) {
           isOpen: (options = {}) => Promise.resolve(sidebar.isOpen(options)),
         }
       : null,
-    action: { onClicked: ns.action?.onClicked ?? null },
+    action: { onClicked: action?.onClicked ?? null },
     tabs: {
       onUpdated: ns.tabs?.onUpdated ?? null,
       onRemoved: ns.tabs?.onRemoved ?? null,
       create: (properties) => Promise.resolve(ns.tabs.create(properties)),
+    },
+    /**
+     * The visible text the user has selected in the active tab's top frame, as
+     * cleaned by the content script, or "" when there is none or the page does
+     * not run the script. Needs no `tabs` permission: only the tab id is read.
+     */
+    async activeSelection() {
+      if (typeof ns.tabs?.query !== "function" || typeof ns.tabs?.sendMessage !== "function") return "";
+      try {
+        const [tab] = await Promise.resolve(ns.tabs.query({ active: true, currentWindow: true }));
+        if (tab?.id === undefined) return "";
+        const reply = await Promise.resolve(ns.tabs.sendMessage(tab.id, { type: SELECTION_REQUEST }, { frameId: 0 }));
+        return typeof reply?.text === "string" ? reply.text : "";
+      } catch {
+        // No content script in that tab (a browser page, or no site access).
+        return "";
+      }
     },
     /** Cross-engine open used by the click handler and the toolbar action. */
     openPanel,
@@ -192,6 +239,9 @@ export function createBrowserApi(ns) {
     },
   };
 }
+
+/** Message the panel sends to a tab's content script to read its selection. */
+export const SELECTION_REQUEST = "selection-request";
 
 /** The facade for the real browser this module is loaded in; null under Node. */
 export const api = resolveNamespace() ? createBrowserApi(resolveNamespace()) : null;

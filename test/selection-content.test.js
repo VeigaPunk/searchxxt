@@ -236,8 +236,9 @@ function setSelection(ranges) {
 }
 
 /** Runs the real content script with this page's document and returns its reports. */
-function runScript(document) {
+function runScript(document, { subframe = false } = {}) {
   const messages = [];
+  const requestListeners = [];
   const sandbox = {
     document,
     Element: FakeElement,
@@ -252,14 +253,26 @@ function runScript(document) {
           messages.push(message);
           return Promise.resolve();
         },
+        onMessage: {
+          addListener(listener) {
+            requestListeners.push(listener);
+          },
+        },
       },
     },
   };
   sandbox.window = sandbox;
+  sandbox.top = subframe ? {} : sandbox;
   sandbox.getSelection = () => selection;
   vm.runInNewContext(SCRIPT, sandbox, { filename: "src/content/selection.js" });
   return {
     messages,
+    /** Sends the popup's selection request; returns the reply, or undefined for none. */
+    request(message) {
+      let reply;
+      for (const listener of requestListeners) listener(message, {}, (response) => (reply = response));
+      return reply;
+    },
     /** Fires the debounced `selectionchange` report. */
     report() {
       // The script registered its listener on the fake document; find it again.
@@ -287,6 +300,27 @@ function reportedText(page) {
   assert.equal(message?.type, "selection");
   return message.text;
 }
+
+test("the popup's selection request gets the same visible-only text, from the top frame only", () => {
+  const page = createInstrumentedPage();
+  page.body.append(
+    page.el(
+      "p",
+      {},
+      page.text("Alpha "),
+      page.el("span", { style: { display: "none" } }, page.text("HIDDEN-SECRET")),
+      page.text(" beta gamma delta."),
+    ),
+  );
+  page.selectContents(page.body);
+  const top = runScript(page.document);
+  const reply = top.request({ type: "selection-request" });
+  assert.equal(reply?.text, "Alpha beta gamma delta.");
+  assert.equal(top.request({ type: "something-else" }), undefined);
+
+  const frame = runScript(page.document, { subframe: true });
+  assert.equal(frame.request({ type: "selection-request" }), undefined);
+});
 
 test("a hidden span inside the selection never becomes part of the question", () => {
   const page = createInstrumentedPage();

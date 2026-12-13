@@ -334,3 +334,18 @@ h2 {
     max-width: none;
   }
 }
+
+/* Touch screens (Safari on iPhone and iPad opens this page in a tab). */
+@media (pointer: coarse) {
+  input[type="password"],
+  input[type="number"],
+  select {
+    min-height: 44px;
+    /* 16 px keeps iOS from zooming the page when a field takes focus. */
+    font-size: 16px;
+  }
+
+  button {
+    min-height: 44px;
+  }
+}

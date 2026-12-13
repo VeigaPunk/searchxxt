@@ -304,6 +304,14 @@
     }
   }
 
+  // The Safari toolbar popup asks the active tab's top frame for its selection
+  // (iOS has no context menu); the type matches SELECTION_REQUEST in
+  // src/lib/browser-api.js. The reply is the same cleaned, visible-only text.
+  runtime.onMessage?.addListener((message, sender, sendResponse) => {
+    if (message?.type !== "selection-request" || window !== window.top) return;
+    sendResponse({ text: selectedText().slice(0, MAX_LENGTH) });
+  });
+
   document.addEventListener("selectionchange", () => {
     clearTimeout(timer);
     timer = setTimeout(() => report("document"), DEBOUNCE_MS);

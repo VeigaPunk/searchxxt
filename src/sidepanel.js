@@ -10,7 +10,7 @@ import {
   effectiveProvider,
   normalizeSettings,
 } from "./lib/storage.js";
-import { api } from "./lib/browser-api.js";
+import { TAB_HASH, api } from "./lib/browser-api.js";
 import { PENDING_QUERY_KEY } from "./lib/session.js";
 import { providerLabel, providerModule } from "./providers/index.js";
 import { renderAnswer } from "./lib/render.js";
@@ -21,6 +21,14 @@ import { presentSource } from "./lib/sources.js";
 const FAVICON_PLACEHOLDER = "src/assets/favicon-placeholder.svg";
 
 const store = createSettingsStore(api.storage.local);
+
+/**
+ * Safari shows this page as the toolbar popup: a popover on macOS and iPadOS,
+ * a sheet on iPhone. The same page opened in a tab (a context-menu click where
+ * the popup cannot be opened) carries TAB_HASH and lays out as a page.
+ */
+const inPopup = api.hasPopup && location.hash !== TAB_HASH;
+if (inPopup) document.documentElement.dataset.surface = "popup";
 
 const elements = {
   form: document.getElementById("ask-form"),
@@ -39,7 +47,15 @@ const elements = {
   // Present once the release slice's markup lands; null-safe until then.
   noticeRetry: document.getElementById("error-retry"),
   empty: document.getElementById("empty-state"),
+  emptyHow: document.getElementById("empty-how"),
 };
+
+// Without a context menu (Safari on iOS and iPadOS) the selection reaches the
+// question through the toolbar button instead.
+if (!api.hasMenus && inPopup && elements.emptyHow) {
+  elements.emptyHow.textContent =
+    "Type a question above, or highlight text on the page first, then open Search from the toolbar: the selection is filled in for you.";
+}
 
 let settings = { keys: {}, defaultProvider: null };
 let markdown = "";
@@ -367,8 +383,20 @@ document.addEventListener("keydown", (event) => {
 });
 
 elements.noticeSettings.addEventListener("click", () => {
-  void api.runtime.openOptionsPage();
+  void api.runtime.openOptionsPage().finally(() => {
+    // The options page opens in a tab; a popup left on top of it would hide it.
+    if (inPopup) window.close();
+  });
 });
+
+/** Puts the page's current selection in the ask bar, for the user to send. */
+async function prefillFromSelection() {
+  if (!inPopup || activeRun || elements.query.value) return;
+  const text = (await api.activeSelection()).trim();
+  if (!text || activeRun || elements.query.value) return;
+  elements.query.value = text;
+  if (!elements.query.disabled) elements.query.focus();
+}
 
 api.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === "local" && Object.hasOwn(changes, SETTINGS_KEY)) {
@@ -387,6 +415,7 @@ void ready
   .then(async () => {
     const stored = await api.storage.session.get(PENDING_QUERY_KEY);
     await acceptPending(stored?.[PENDING_QUERY_KEY]);
+    await prefillFromSelection();
   })
   .catch((error) => {
     showNotice(error?.message || "Something went wrong. Try again.");
