@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { minLengthOutcome } from "../src/options.js";
+import { minLengthOutcome, stepperEdges, withoutKey } from "../src/options.js";
 import { normalizeSettings } from "../src/lib/storage.js";
 
 test("a whole number in range is saved as typed", () => {
@@ -46,4 +46,38 @@ test("the value reported is the one storage keeps", () => {
     const { value } = minLengthOutcome(raw);
     assert.equal(normalizeSettings({ minSelectionLength: value }).minSelectionLength, value, raw);
   }
+});
+
+const ALL = { exa: "exa-key-1234", parallel: "parallel-key-5678", brave: "brave-key-9012" };
+
+test("removing the default's key hands the default to the next provider with a key", () => {
+  const next = withoutKey({ keys: ALL, defaultProvider: "exa", minSelectionLength: 12 }, "exa");
+  assert.deepEqual(next, {
+    keys: { parallel: ALL.parallel, brave: ALL.brave },
+    defaultProvider: "parallel",
+    minSelectionLength: 12,
+  });
+  assert.deepEqual(normalizeSettings(next), next);
+});
+
+test("removing the last key leaves no default", () => {
+  const next = withoutKey({ keys: { brave: ALL.brave }, defaultProvider: "brave", minSelectionLength: 9 }, "brave");
+  assert.deepEqual(next, { keys: {}, defaultProvider: null, minSelectionLength: 9 });
+});
+
+test("removing a key that is not the default keeps the default", () => {
+  const before = { keys: ALL, defaultProvider: "brave", minSelectionLength: 9 };
+  const next = withoutKey(before, "parallel");
+  assert.deepEqual(next, { keys: { exa: ALL.exa, brave: ALL.brave }, defaultProvider: "brave", minSelectionLength: 9 });
+  assert.deepEqual(before.keys, ALL, "the input is not mutated");
+});
+
+test("the stepper disables only the direction that would leave the range", () => {
+  assert.deepEqual(stepperEdges(""), { down: false, up: false });
+  assert.deepEqual(stepperEdges("abc"), { down: false, up: false });
+  assert.deepEqual(stepperEdges("1"), { down: true, up: false });
+  assert.deepEqual(stepperEdges("0"), { down: true, up: false });
+  assert.deepEqual(stepperEdges("9"), { down: false, up: false });
+  assert.deepEqual(stepperEdges("5000"), { down: false, up: true });
+  assert.deepEqual(stepperEdges("9000"), { down: false, up: true });
 });
