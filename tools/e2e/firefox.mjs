@@ -393,7 +393,7 @@ try {
   await driver.click("#ask");
   await sleep(1200);
   const errorText = await driver.execute(`return (document.querySelector("#error-message")?.textContent ?? "").replace(/\\s+/g, " ")`);
-  check("a 401 shows the provider's rejection notice", /reject/i.test(errorText), errorText.slice(0, 120));
+  check("a 401 says the provider did not accept the key and points to Settings", /didn.t accept your API key/.test(errorText) && /Settings/.test(errorText), errorText.slice(0, 120));
   const settingsVisible = await driver.execute(`return !document.querySelector("#error-settings").hidden`);
   check("the rejection notice offers the settings page", settingsVisible === true);
   writeFileSync(path.join(EVIDENCE, "04-panel-401.png"), await driver.screenshot());

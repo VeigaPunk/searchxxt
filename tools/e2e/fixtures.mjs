@@ -12,6 +12,16 @@ function namedSse(type, payload) {
   return `event: ${type}\ndata: ${JSON.stringify(payload)}\n\n`;
 }
 
+/** One Exa-shaped SSE event carrying a piece of answer text, for scripted answers. */
+export function exaDelta(content) {
+  return sse({ choices: [{ index: 0, delta: { content } }] });
+}
+
+/** One Exa-shaped SSE event carrying the answer's sources, for scripted answers. */
+export function exaCitations(citations) {
+  return sse({ citations });
+}
+
 /** Exa: `choices[].delta.content` deltas, then a citations chunk, then a cost chunk. */
 export async function writeExaStream(stream) {
   const encoder = new TextEncoder();
