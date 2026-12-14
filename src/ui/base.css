@@ -303,6 +303,8 @@ a:hover {
   height: var(--size);
   border-radius: calc(var(--size) * 0.3);
   background: var(--surface-sunken);
+  /* The hairline keeps the neutral square readable on a raised card in dark. */
+  box-shadow: inset 0 0 0 1px var(--border);
   color: var(--text-muted);
   font-size: calc(var(--size) * 0.5);
   font-weight: 600;
@@ -313,11 +315,13 @@ a:hover {
 
 .provider-mark.is-soft {
   background: var(--accent-soft);
+  box-shadow: none;
   color: var(--accent);
 }
 
 .provider-mark.is-active {
   background: var(--accent);
+  box-shadow: none;
   color: var(--on-accent);
 }
 
@@ -354,11 +358,19 @@ a:hover {
   opacity: 0.45;
 }
 
+/* Compact look, full-size target: the hit area stays 36px tall. */
 .btn-sm {
+  position: relative;
   min-height: 28px;
   padding: 0 var(--s-3);
   font-size: var(--fs-small);
   line-height: var(--lh-small);
+}
+
+.btn-sm::after {
+  position: absolute;
+  inset: -4px 0;
+  content: "";
 }
 
 /* Ink: the single most important action on a page. */
