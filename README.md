@@ -26,15 +26,15 @@ Store listings are not live yet. Each link below will be added when the listing 
 
 ### Chrome Web Store
 
-_Pending review, not live._ Version 0.1.1 was submitted on 2026-12-12 (item `mhddiememndedkgjfafpiiodfhidcomc`); the listing URL will be <https://chromewebstore.google.com/detail/mhddiememndedkgjfafpiiodfhidcomc>.
+_Pending review, not live._ Version 0.2.0 was submitted on 2026-12-13 and replaced the 0.1.1 submission under review (item `mhddiememndedkgjfafpiiodfhidcomc`); the listing URL will be <https://chromewebstore.google.com/detail/mhddiememndedkgjfafpiiodfhidcomc>.
 
 ### Microsoft Edge Add-ons
 
-_Pending review, not live._ Version 0.1.1 was submitted on 2026-12-12 and replaced the 0.1.0 submission under review. The listing URL will be <https://microsoftedge.microsoft.com/addons/detail/ecnoepcojiaihpanbmmhldiheondkbgk>, and it only works once Microsoft publishes it.
+_In review, not live._ Version 0.2.0 was submitted on 2026-12-13 and replaced the 0.1.1 submission under review. The listing URL will be <https://microsoftedge.microsoft.com/addons/detail/ecnoepcojiaihpanbmmhldiheondkbgk>, and it only works once Microsoft publishes it.
 
 ### Firefox Add-ons
 
-_Awaiting review, not live._ Version 0.1.1 was submitted to AMO on 2026-12-12; AMO signs the package and runs review before the listing <https://addons.mozilla.org/firefox/addon/search-cited-answers/> goes live.
+_Awaiting review, not live._ Version 0.2.0 was submitted to AMO on 2026-12-13 and replaced 0.1.1, which was still awaiting review; AMO signs the package and runs review before the listing <https://addons.mozilla.org/firefox/addon/search-cited-answers/> goes live.
 
 ## Sideload
 
