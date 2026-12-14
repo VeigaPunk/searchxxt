@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { parseAnswer } from "../src/lib/render.js";
+import { answerPlainText, parseAnswer } from "../src/lib/render.js";
 
 const text = (value) => ({ type: "text", value });
 const paragraph = (...inline) => ({ type: "paragraph", inline });
@@ -156,4 +156,58 @@ test("keeps raw HTML as a single literal text node", () => {
 test("returns no blocks for an empty answer", () => {
   assert.deepEqual(parseAnswer("", 3), []);
   assert.deepEqual(parseAnswer("   \n\n", 3), []);
+});
+
+test("groups consecutive quoted lines into one blockquote", () => {
+  assert.deepEqual(parseAnswer("> Storage is\n> the default [1].\n\nAfter.", 1), [
+    {
+      type: "quote",
+      inline: [text("Storage is the default "), { type: "citation", number: 1 }, text(".")],
+    },
+    paragraph(text("After.")),
+  ]);
+});
+
+test("a finished answer drops markers whose sources never arrived", () => {
+  const options = { hideMissingCitations: true };
+  const [block] = parseAnswer("Claim [1], missing [3], zero [0].", 1, options);
+  assert.deepEqual(block.inline, [
+    text("Claim "),
+    { type: "citation", number: 1 },
+    text(", missing, zero [0]."),
+  ]);
+  const [stopped] = parseAnswer("A pilot project [1]. Next [2][3].", 0, options);
+  assert.deepEqual(stopped.inline, [text("A pilot project. Next.")]);
+});
+
+test("copies the answer as plain text with its numbered sources", () => {
+  const markdown = [
+    "# Title",
+    "Some **bold** and `code` [1] with [a link](https://example.com/a) and a lost [4].",
+    "- one\n- two",
+    "1. first\n2. second",
+    "```\nx = 1\n```",
+    "| A | B |\n| --- | --- |\n| 1 | 2 |",
+    "> quoted",
+    "---",
+  ].join("\n\n");
+  const sources = [
+    { url: "https://www.example.com/page", title: "Example page" },
+    { url: "javascript:alert(1)", title: "Unsafe" },
+  ];
+  assert.equal(
+    answerPlainText(markdown, sources),
+    [
+      "Title",
+      "Some bold and code [1] with a link (https://example.com/a) and a lost.",
+      "- one\n- two",
+      "1. first\n2. second",
+      "x = 1",
+      "A\tB\n1\t2",
+      "> quoted",
+      "---",
+      "Sources:\n[1] Example page — https://www.example.com/page\n[2] Unsafe",
+    ].join("\n\n"),
+  );
+  assert.equal(answerPlainText("", []), "");
 });

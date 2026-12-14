@@ -42,7 +42,8 @@ export function safeSourceUrl(value) {
 export function presentSource(source) {
   const rawUrl = typeof source?.url === "string" ? source.url.trim() : "";
   const url = safeSourceUrl(rawUrl);
-  const host = url ? new URL(url).hostname : "";
+  // Shown as the app shows it: without a leading "www.".
+  const host = url ? new URL(url).hostname.replace(/^www\.(?=.)/, "") : "";
   const title =
     sanitizeDetail(source?.title, { max: MAX_SOURCE_TITLE }) ||
     host ||
