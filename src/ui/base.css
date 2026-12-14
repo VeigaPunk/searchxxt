@@ -51,8 +51,12 @@
   --bg: #fbfbf8;
   --surface-raised: #ffffff;
   --surface-sunken: #f2f2ee;
+  /* Code and table wells: recessed in light, lifted in dark (as the app draws them). */
+  --surface-well: #f2f2ee;
   --border: #e6e5df;
   --border-strong: #cfcec6;
+  /* The edge of a control you type into: 3:1 against its surface (WCAG 1.4.11). */
+  --border-control: #8f8e87;
   --text: #15171a;
   --text-muted: #5f6368;
   --text-subtle: #6a6e72;
@@ -91,6 +95,15 @@
   --lh-small: 18px;
   --fs-label: 11px;
   --lh-label: 16px;
+  /* The lock-up is a logo, not text: it has its own two sizes. Every page header uses
+     --fs-lockup; a hero (the panel's empty state) uses --fs-lockup-lg. */
+  --fs-lockup: 22px;
+  --fs-lockup-lg: 42px;
+
+  /* Smallest pointer target; grows on touch below. --btn-sm is the compact button's
+     visual height, whose target is still --hit. */
+  --hit: 36px;
+  --btn-sm: 28px;
 
   /* 4px spacing grid. */
   --s-1: 4px;
@@ -116,6 +129,12 @@
   --dur: 200ms;
 }
 
+@media (pointer: coarse) {
+  :root {
+    --hit: 44px;
+  }
+}
+
 /* Dark values apply when the system is dark and no explicit choice is stored, or when the
    stored choice is dark. ui/theme.js sets data-theme before first paint. Keep both blocks
    identical. */
@@ -125,8 +144,10 @@
     --bg: #111212;
     --surface-raised: #1c1d1d;
     --surface-sunken: #181919;
+    --surface-well: #1c1d1d;
     --border: #2a2c2c;
     --border-strong: #3b3e3e;
+    --border-control: #6b6f6f;
     --text: #ecece9;
     --text-muted: #9da0a0;
     --text-subtle: #838787;
@@ -150,8 +171,10 @@
   --bg: #111212;
   --surface-raised: #1c1d1d;
   --surface-sunken: #181919;
+  --surface-well: #1c1d1d;
   --border: #2a2c2c;
   --border-strong: #3b3e3e;
+  --border-control: #6b6f6f;
   --text: #ecece9;
   --text-muted: #9da0a0;
   --text-subtle: #838787;
@@ -169,6 +192,15 @@
   --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.35);
 }
 
+/* A reader who asks for more contrast gets edges that clear 3:1 everywhere. */
+@media (prefers-contrast: more) {
+  :root:root {
+    --border: var(--text-subtle);
+    --border-strong: var(--text-muted);
+    --border-control: var(--text);
+  }
+}
+
 *,
 *::before,
 *::after {
@@ -183,8 +215,42 @@ html {
   background: var(--bg);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
-  scrollbar-color: var(--border-strong) transparent;
-  scrollbar-width: thin;
+}
+
+/* Every scroller (the page, code and table wells) gets the same quiet bar, and pages set
+   nothing of their own. Chromium and Safari take the ::-webkit-scrollbar rules: a pill thumb,
+   no track, no arrow buttons, on every supported version. Setting the standard properties
+   there would switch those rules off and bring the arrows back, so only engines without the
+   pseudo-element (Firefox) get the standard ones. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: var(--r-pill);
+  background: var(--border-strong);
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--text-subtle);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  html {
+    scrollbar-color: var(--border-strong) transparent;
+  }
+
+  * {
+    scrollbar-width: thin;
+  }
 }
 
 body {
@@ -235,7 +301,9 @@ a:hover {
   text-decoration-thickness: 2px;
 }
 
-/* One focus treatment everywhere: a 2px accent ring that clears the control's edge. */
+/* One focus treatment everywhere: a 2px accent ring. Free-standing controls wear it 2px
+   outside their edge; controls packed against neighbours (segments, list rows, fields inside
+   a group) add .focus-inset and wear it 2px inside. No other ring geometry. */
 :focus {
   outline: none;
 }
@@ -243,6 +311,12 @@ a:hover {
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+.focus-inset:focus-visible,
+.focus-inset:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 /* ── The mark and the lock-up ────────────────────────────────────────────────
@@ -276,7 +350,7 @@ a:hover {
   align-items: center;
   gap: 0.28em;
   color: var(--text);
-  font-size: 20px;
+  font-size: var(--fs-lockup);
   line-height: 1;
   text-decoration: none;
 }
@@ -332,7 +406,7 @@ a:hover {
   align-items: center;
   justify-content: center;
   gap: var(--s-2);
-  min-height: 36px;
+  min-height: var(--hit);
   padding: 0 var(--s-4);
   border: 1px solid transparent;
   border-radius: var(--r-pill);
@@ -358,18 +432,19 @@ a:hover {
   opacity: 0.45;
 }
 
-/* Compact look, full-size target: the hit area stays 36px tall. */
+/* Compact look, full-size target: the hit area stays --hit tall. */
 .btn-sm {
   position: relative;
-  min-height: 28px;
+  min-height: var(--btn-sm);
   padding: 0 var(--s-3);
   font-size: var(--fs-small);
   line-height: var(--lh-small);
 }
 
+/* Insets are measured from the padding box, so each adds the 1px border back. */
 .btn-sm::after {
   position: absolute;
-  inset: -4px 0;
+  inset: calc((var(--hit) - var(--btn-sm)) / -2 - 1px) -1px;
   content: "";
 }
 
@@ -379,7 +454,7 @@ a:hover {
   color: var(--on-cta);
 }
 
-.btn-cta:hover:not(:disabled) {
+.btn-cta:hover:not(:disabled, [aria-disabled="true"]) {
   opacity: 0.88;
 }
 
@@ -389,7 +464,7 @@ a:hover {
   color: var(--on-accent);
 }
 
-.btn-accent:hover:not(:disabled) {
+.btn-accent:hover:not(:disabled, [aria-disabled="true"]) {
   opacity: 0.9;
 }
 
@@ -399,7 +474,7 @@ a:hover {
   background: var(--surface-raised);
 }
 
-.btn-outline:hover:not(:disabled) {
+.btn-outline:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--surface-sunken);
 }
 
@@ -409,7 +484,7 @@ a:hover {
   color: var(--accent);
 }
 
-.btn-text:hover:not(:disabled) {
+.btn-text:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--accent-soft);
 }
 
@@ -417,19 +492,24 @@ a:hover {
   color: var(--danger);
 }
 
-.btn-text.is-danger:hover:not(:disabled) {
+.btn-text.is-danger:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--danger-soft);
 }
 
 /* Round icon button; give it an aria-label. */
 .btn-icon {
-  width: 36px;
-  min-height: 36px;
+  width: var(--hit);
+  min-height: var(--hit);
   padding: 0;
 }
 
 .btn-icon.btn-sm {
-  width: 28px;
+  width: var(--btn-sm);
+  min-height: var(--btn-sm);
+}
+
+.btn-icon.btn-sm::after {
+  inset: calc((var(--hit) - var(--btn-sm)) / -2 - 1px);
 }
 
 .btn svg {
@@ -442,9 +522,10 @@ a:hover {
 .input {
   width: 100%;
   min-width: 0;
-  min-height: 40px;
+  /* The same height as a button, so a field and its action line up in one row. */
+  min-height: var(--hit);
   padding: 0 var(--s-3);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-control);
   border-radius: var(--r-sm);
   background: var(--surface-raised);
   color: var(--text);
@@ -458,8 +539,8 @@ a:hover {
   opacity: 1;
 }
 
-.input:hover:not(:disabled) {
-  border-color: var(--text-subtle);
+.input:hover:not(:disabled, [aria-disabled="true"]) {
+  border-color: var(--text-muted);
 }
 
 .input:focus-visible {
@@ -541,20 +622,43 @@ a:hover {
   border-radius: var(--r-xs);
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 0.78em;
+  font-size: var(--fs-label);
   font-weight: 500;
-  line-height: 1.55;
+  line-height: var(--lh-label);
   text-align: center;
   text-decoration: none;
-  vertical-align: 0.08em;
+  vertical-align: 0.1em;
   transition:
     background-color var(--dur-fast) var(--ease),
     color var(--dur-fast) var(--ease);
 }
 
-.citation:hover {
+.citation:hover,
+.citation::selection {
   background: var(--accent);
   color: var(--on-accent);
+}
+
+/* A marker whose source has not arrived yet: the same box, no link, so nothing reflows
+   when it becomes one. */
+.citation.is-pending {
+  background: var(--surface-sunken);
+  color: var(--text-subtle);
+}
+
+/* On touch the pill keeps its size and its target grows; the wider margin keeps two
+   neighbouring targets apart. */
+@media (pointer: coarse) {
+  .citation {
+    position: relative;
+    margin: 0 0.35em;
+  }
+
+  .citation::after {
+    position: absolute;
+    inset: -13px -0.3em;
+    content: "";
+  }
 }
 
 /* ── Skeleton shimmer for content that is on its way ───────────────────────── */
