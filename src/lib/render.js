@@ -2,7 +2,7 @@
 // plain objects (testable under Node, no DOM), `renderAnswer` builds those objects
 // with createElement and textContent only. No HTML string is ever parsed here.
 
-import { safeSourceUrl } from "./sources.js";
+import { presentSource, safeSourceUrl } from "./sources.js";
 
 const FENCE_OPEN = /^\s{0,3}(`{3,}|~{3,})(.*)$/;
 const FENCE_CLOSE = /^\s{0,3}(`{3,}|~{3,})\s*$/;
@@ -10,21 +10,28 @@ const HEADING = /^\s{0,3}(#{1,6})\s+(.*)$/;
 const RULE = /^\s{0,3}-{3,}\s*$/;
 const BULLET = /^\s*[-*+]\s+(.*)$/;
 const ORDERED = /^\s*\d+\.\s+(.*)$/;
+const QUOTE = /^\s{0,3}>\s?(.*)$/;
 const DIVIDER_CELL = /^:?-{3,}:?$/;
 const CITATION = /\[(\d+)\]/y;
 const WORD_CHAR = /[A-Za-z0-9_]/;
 
 /**
  * Parses the answer markdown subset into block objects.
- * Citations are only recognised up to [sourceCount], the app's rule.
+ * Citations are only recognised up to [sourceCount], the app's rule. A finished answer
+ * passes `hideMissingCitations`: a marker whose source never arrived is dropped instead of
+ * staying as literal text, as the app does; a streaming answer keeps it verbatim.
  *
  * @param {string} markdown
  * @param {number} sourceCount
+ * @param {{ hideMissingCitations?: boolean }} [options]
  * @returns {Array<object>}
  */
-export function parseAnswer(markdown, sourceCount) {
+export function parseAnswer(markdown, sourceCount, options) {
   const text = String(markdown ?? "").replace(/\r\n?/g, "\n");
-  const maxCitation = Number.isFinite(sourceCount) && sourceCount > 0 ? Math.floor(sourceCount) : 0;
+  const cite = {
+    max: Number.isFinite(sourceCount) && sourceCount > 0 ? Math.floor(sourceCount) : 0,
+    hideMissing: Boolean(options?.hideMissingCitations),
+  };
   const lines = text.split("\n");
   const blocks = [];
   let index = 0;
@@ -60,7 +67,7 @@ export function parseAnswer(markdown, sourceCount) {
       blocks.push({
         type: "heading",
         level: heading[1].length,
-        inline: parseInline(heading[2].trim(), maxCitation),
+        inline: parseInline(heading[2].trim(), cite),
       });
       index += 1;
       continue;
@@ -86,6 +93,18 @@ export function parseAnswer(markdown, sourceCount) {
       continue;
     }
 
+    if (QUOTE.test(line)) {
+      const parts = [];
+      while (index < lines.length) {
+        const quoted = QUOTE.exec(lines[index]);
+        if (!quoted) break;
+        if (quoted[1].trim()) parts.push(quoted[1].trim());
+        index += 1;
+      }
+      blocks.push({ type: "quote", inline: parseInline(parts.join(" "), cite) });
+      continue;
+    }
+
     const bullet = BULLET.exec(line);
     const ordered = ORDERED.exec(line);
     if (bullet || ordered) {
@@ -95,7 +114,7 @@ export function parseAnswer(markdown, sourceCount) {
       while (index < lines.length) {
         const item = itemPattern.exec(lines[index]);
         if (!item) break;
-        items.push(parseInline(item[1].trim(), maxCitation));
+        items.push(parseInline(item[1].trim(), cite));
         index += 1;
       }
       blocks.push({ type: "list", ordered: isOrdered, items });
@@ -107,7 +126,7 @@ export function parseAnswer(markdown, sourceCount) {
       parts.push(lines[index].trim());
       index += 1;
     }
-    blocks.push({ type: "paragraph", inline: parseInline(parts.join(" "), maxCitation) });
+    blocks.push({ type: "paragraph", inline: parseInline(parts.join(" "), cite) });
   }
 
   return blocks;
@@ -120,16 +139,64 @@ export function parseAnswer(markdown, sourceCount) {
  * @param {Element} container
  * @param {string} markdown
  * @param {Array<object>} sources only the count matters here; they feed the citation range
- * @param {{ onCitation?: (number: number) => void }} [options]
+ * @param {{ onCitation?: (number: number) => void, hideMissingCitations?: boolean }} [options]
  */
 export function renderAnswer(container, markdown, sources, options) {
   const settings = options ?? {};
   const doc = container.ownerDocument;
   const sourceCount = Array.isArray(sources) ? sources.length : 0;
-  const blocks = parseAnswer(markdown, sourceCount);
+  const blocks = parseAnswer(markdown, sourceCount, settings);
   const fragment = doc.createDocumentFragment();
   for (const block of blocks) fragment.append(buildBlock(doc, block, settings));
   container.replaceChildren(fragment);
+}
+
+/**
+ * The answer as plain text for the clipboard: markdown syntax dropped, citations kept
+ * as `[n]`, links followed by their address, then the numbered source list.
+ *
+ * @param {string} markdown
+ * @param {Array<object>} sources
+ * @returns {string}
+ */
+export function answerPlainText(markdown, sources) {
+  const list = Array.isArray(sources) ? sources : [];
+  const blocks = parseAnswer(markdown, list.length, { hideMissingCitations: true });
+  const parts = blocks.map((block) => {
+    if (block.type === "heading" || block.type === "paragraph") return inlineText(block.inline);
+    if (block.type === "quote") return `> ${inlineText(block.inline)}`;
+    if (block.type === "list") {
+      return block.items
+        .map((item, index) => `${block.ordered ? `${index + 1}.` : "-"} ${inlineText(item)}`)
+        .join("\n");
+    }
+    if (block.type === "code") return block.text;
+    if (block.type === "table") return [block.header, ...block.rows].map((row) => row.join("\t")).join("\n");
+    return "---";
+  });
+  let text = parts.join("\n\n");
+  if (list.length > 0) {
+    const lines = list.map((source, index) => {
+      const shown = presentSource(source);
+      const where = shown.url && shown.url !== shown.title ? ` — ${shown.url}` : "";
+      return `[${index + 1}] ${shown.title}${where}`;
+    });
+    text += `${text ? "\n\n" : ""}Sources:\n${lines.join("\n")}`;
+  }
+  return text;
+}
+
+function inlineText(nodes) {
+  let text = "";
+  for (const node of nodes) {
+    if (node.type === "text" || node.type === "code") text += node.value;
+    else if (node.type === "citation") text += `[${node.number}]`;
+    else if (node.type === "link") {
+      const label = inlineText(node.children);
+      text += label && label !== node.href ? `${label} (${node.href})` : node.href;
+    } else text += inlineText(node.children);
+  }
+  return text;
 }
 
 function startsBlock(lines, index) {
@@ -138,6 +205,7 @@ function startsBlock(lines, index) {
   if (FENCE_OPEN.test(line)) return true;
   if (HEADING.test(line)) return true;
   if (RULE.test(line)) return true;
+  if (QUOTE.test(line)) return true;
   if (BULLET.test(line) || ORDERED.test(line)) return true;
   if (line.includes("|") && index + 1 < lines.length && tableDivider(lines[index + 1])) return true;
   return false;
@@ -166,7 +234,7 @@ function isWordChar(char) {
   return typeof char === "string" && WORD_CHAR.test(char);
 }
 
-function parseInline(text, maxCitation) {
+function parseInline(text, cite) {
   const nodes = [];
   let plain = "";
   let index = 0;
@@ -197,7 +265,7 @@ function parseInline(text, maxCitation) {
       const close = text.indexOf("**", index + 2);
       if (close > index + 2) {
         flushText();
-        nodes.push({ type: "strong", children: parseInline(text.slice(index + 2, close), maxCitation) });
+        nodes.push({ type: "strong", children: parseInline(text.slice(index + 2, close), cite) });
         index = close + 2;
         continue;
       }
@@ -216,7 +284,7 @@ function parseInline(text, maxCitation) {
         const close = findEmphasisClose(text, char, index + 1);
         if (close > index + 1) {
           flushText();
-          nodes.push({ type: "em", children: parseInline(text.slice(index + 1, close), maxCitation) });
+          nodes.push({ type: "em", children: parseInline(text.slice(index + 1, close), cite) });
           index = close + 1;
           continue;
         }
@@ -232,7 +300,7 @@ function parseInline(text, maxCitation) {
         const href = safeSourceUrl(link.destination);
         if (href) {
           flushText();
-          nodes.push({ type: "link", href, children: parseInline(link.label, maxCitation) });
+          nodes.push({ type: "link", href, children: parseInline(link.label, cite) });
         } else {
           // An unsafe destination keeps the whole construct as literal text.
           plain += text.slice(index, link.end);
@@ -240,14 +308,20 @@ function parseInline(text, maxCitation) {
         index = link.end;
         continue;
       }
-      if (maxCitation > 0) {
+      if (cite.max > 0 || cite.hideMissing) {
         CITATION.lastIndex = index;
         const citation = CITATION.exec(text);
         if (citation) {
           const number = Number(citation[1]);
-          if (number >= 1 && number <= maxCitation) {
+          if (number >= 1 && number <= cite.max) {
             flushText();
             nodes.push({ type: "citation", number });
+            index += citation[0].length;
+            continue;
+          }
+          if (number >= 1 && cite.hideMissing) {
+            // Drop the marker and the space that led up to it.
+            plain = plain.replace(/[ \t]+$/, "");
             index += citation[0].length;
             continue;
           }
@@ -322,9 +396,20 @@ function readLink(text, start) {
 
 function buildBlock(doc, block, options) {
   if (block.type === "heading") {
-    const heading = doc.createElement(`h${block.level}`);
+    // The page's own h1 is the question, so answer headings sit one level below it; the
+    // class keeps the markdown level for styling.
+    const heading = doc.createElement(`h${Math.min(block.level + 1, 6)}`);
+    heading.className = `md-h${block.level}`;
     appendInline(doc, heading, block.inline, options);
     return heading;
+  }
+
+  if (block.type === "quote") {
+    const quote = doc.createElement("blockquote");
+    const paragraph = doc.createElement("p");
+    appendInline(doc, paragraph, block.inline, options);
+    quote.append(paragraph);
+    return quote;
   }
 
   if (block.type === "paragraph") {
@@ -431,7 +516,15 @@ function appendInline(doc, parent, nodes, options) {
       const citation = doc.createElement("a");
       citation.className = "citation";
       citation.href = `#source-${node.number}`;
-      citation.textContent = `[${node.number}]`;
+      citation.setAttribute("aria-label", `Source ${node.number}`);
+      // Drawn as a bare number like the app; the brackets stay in the text for copy and search.
+      const open = doc.createElement("span");
+      open.className = "citation-bracket";
+      open.textContent = "[";
+      const close = doc.createElement("span");
+      close.className = "citation-bracket";
+      close.textContent = "]";
+      citation.append(open, String(node.number), close);
       if (typeof options.onCitation === "function") {
         citation.addEventListener("click", (event) => {
           event.preventDefault();

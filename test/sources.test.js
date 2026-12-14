@@ -38,7 +38,8 @@ test("the displayed host is punycode, defeating a homograph", () => {
   // The first label starts with a Cyrillic "а" (U+0430), not an ASCII "a".
   assert.equal(presentSource({ url: "https://аpple.com/" }).host, "xn--pple-43d.com");
   assert.equal(presentSource({ url: "https://bücher.example/" }).host, "xn--bcher-kva.example");
-  assert.equal(presentSource({ url: "https://www.eia.gov/x" }).host, "www.eia.gov");
+  assert.equal(presentSource({ url: "https://www.eia.gov/x" }).host, "eia.gov");
+  assert.equal(presentSource({ url: "https://www./x" }).host, "www.");
   assert.equal(presentSource({ url: "javascript:alert(1)" }).host, "");
   assert.equal(presentSource({ url: "http://example.com/" }).host, "");
 });
