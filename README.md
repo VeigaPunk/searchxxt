@@ -118,7 +118,7 @@ npm run screenshots
 
 `npm run e2e` runs `xvfb-run -a -s "-screen 0 1600x1000x24" node tools/e2e/verify.mjs`, a Playwright Chromium check that loads the extension and drives the options page and side panel against a local HTTPS stand-in for the provider APIs, so nothing leaves the machine. It needs Playwright, `xvfb` and `openssl` on the PATH. Screenshots and `verify-results.json` go to the directory named by `EVIDENCE`, default `/fast/scratch/searchxxt-ext/evidence`.
 
-`npm run screenshots` drives the real extension in Chromium and writes the listing artwork: the three 1280×800 screenshots (the two options captures as they are, and the side panel capture placed beside the listing copy), the 440×280 small promo tile and the 1400×560 marquee. The marketing parts are drawn by `tools/store-art.mjs` with the extension's own `src/ui/base.css` and bundled font, so they match the pages; `npm run store-art` redraws the small tile alone. Every file is checked against its exact pixel size, and a render fails if the bundled font did not load.
+`npm run screenshots` drives the real extension in Chromium and writes the listing artwork: the three 1280×800 screenshots (the real options page, light and with Dark chosen in its Appearance control, and the real side panel, each placed beside the listing copy), the 440×280 small promo tile and the 1400×560 marquee. The marketing parts are drawn by `tools/store-art.mjs` with the extension's own `src/ui/base.css` and bundled font, so they match the pages; `npm run store-art` redraws the small tile alone. Every file is checked against its exact pixel size, and a render fails if the bundled font did not load.
 
 ```sh
 npm run icons
