@@ -119,12 +119,31 @@ async function ensureDevice() {
     if (!deviceOnline()) throw new Error(`the emulator did not come online; see ${log}`);
   }
   adb(["wait-for-device"]);
-  try {
-    adb(["root"]);
-  } catch {
-    // "adbd is already running as root" exits nonzero on some builds.
+  // `adb root` restarts adbd a moment after it returns, which drops a later command with
+  // "device offline"; ask only when needed, then wait until a root shell answers.
+  const isRoot = () => {
+    try {
+      return adbTrim(["shell", "id", "-u"]) === "0";
+    } catch {
+      return false;
+    }
+  };
+  if (!isRoot()) {
+    try {
+      adb(["root"]);
+    } catch {
+      // "adbd is already running as root" exits nonzero on some builds.
+    }
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      await sleep(1000);
+      try {
+        adb(["wait-for-device"]);
+      } catch {
+        continue;
+      }
+      if (isRoot()) break;
+    }
   }
-  adb(["wait-for-device"]);
   for (let attempt = 0; attempt < 120; attempt += 1) {
     if (adbTrim(["shell", "getprop", "sys.boot_completed"]) === "1") return;
     await sleep(1000);
@@ -186,10 +205,34 @@ function certutil(args) {
 
 /** Injects the stand-in CA and proxy prefs into the guest's Firefox profile. */
 async function prepareProfile() {
+  const findProfile = () => {
+    try {
+      return adbTrim(["shell", "ls", "-dt", "/data/data/org.mozilla.firefox/files/mozilla/*.default"]).split("\n")[0].trim();
+    } catch {
+      return "";
+    }
+  };
+  // A freshly installed Fenix has no profile until it has run once.
+  if (!findProfile()) {
+    adb(["shell", "monkey", "-p", "org.mozilla.firefox", "-c", "android.intent.category.LAUNCHER", "1"], { stdio: ["ignore", "pipe", "pipe"] });
+    await until(async () => findProfile() && adbTrim(["shell", `ls ${findProfile()}/prefs.js 2>/dev/null || true`]), {
+      label: "Fenix's first profile",
+      timeout: 60_000,
+      interval: 1_000,
+    });
+    await sleep(3000);
+  }
   adb(["shell", "am", "force-stop", "org.mozilla.firefox"]);
-  const profile = adbTrim(["shell", "ls", "-dt", "/data/data/org.mozilla.firefox/files/mozilla/*.default"])
-    .split("\n")[0]
-    .trim();
+  const profile = findProfile();
+  // web-ext needs Fenix's "Remote debugging via USB", off in a fresh install; it is a Fenix
+  // app preference, not a Gecko one. Onboarding is marked done so the tab is not covered.
+  const fenixPrefs = "/data/data/org.mozilla.firefox/shared_prefs/fenix_preferences.xml";
+  for (const key of ["pref_key_remote_debugging", "pref_key_terms_accepted"]) {
+    adb(["shell", `sed -i '/name="${key}"/d' ${fenixPrefs} && sed -i 's#</map>#    <boolean name="${key}" value="true" />\\n</map>#' ${fenixPrefs}`]);
+  }
+  if (!adb(["shell", `cat ${fenixPrefs}`]).includes('name="pref_key_remote_debugging" value="true"')) {
+    throw new Error("could not turn on Fenix remote debugging");
+  }
   if (!profile) throw new Error("no Firefox profile on the device");
   rmSync(PROFILE_EDIT, { recursive: true, force: true });
   mkdirSync(PROFILE_EDIT, { recursive: true });
@@ -319,6 +362,53 @@ function dismissFirefoxDialog() {
   }
 }
 
+/** The current screen's UI tree (uiautomator), or "" when it cannot be read. */
+function uiDump() {
+  // A failed dump ("could not get idle state") leaves the previous file behind, so it is
+  // removed first and the dump's own report is checked.
+  try {
+    adb(["shell", "rm", "-f", "/sdcard/ax-dump.xml"]);
+    const report = adb(["shell", "uiautomator", "dump", "/sdcard/ax-dump.xml"], { stdio: ["ignore", "pipe", "pipe"] });
+    if (!report.includes("dumped to")) return "";
+    return adb(["exec-out", "cat", "/sdcard/ax-dump.xml"]);
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * A fresh Fenix opens on its welcome cards, which cover every tab, then asks to become the
+ * default browser (a system dialog, then its own card). Walk through them the way a user would:
+ * Continue, Cancel, Not now. Each step is keyed to the screen's own heading, so nothing else on
+ * screen is ever tapped. Returns the steps taken.
+ */
+async function completeOnboarding() {
+  const steps = [
+    { screen: "Welcome to Firefox", tap: "Continue" },
+    { screen: "Set Firefox as your default browser app?", tap: "Cancel" },
+    { screen: "Set as default browser", tap: "Not now" },
+  ];
+  const taken = [];
+  let idle = 0;
+  for (let attempt = 0; attempt < 40 && idle < 10; attempt += 1) {
+    const xml = uiDump();
+    const step = steps.find((entry) => xml.includes(`text="${entry.screen}"`));
+    const node = step && new RegExp(`text="${step.tap}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`).exec(xml);
+    if (node) {
+      const x = Math.round((Number(node[1]) + Number(node[3])) / 2);
+      const y = Math.round((Number(node[2]) + Number(node[4])) / 2);
+      adb(["shell", "input", "tap", String(x), String(y)]);
+      console.log(`    onboarding: "${step.screen}" -> ${step.tap}`);
+      taken.push(step.tap);
+      idle = 0;
+    } else {
+      idle += 1;
+    }
+    await sleep(1000);
+  }
+  return taken;
+}
+
 async function until(fn, { timeout = 15_000, interval = 300, label = "condition" } = {}) {
   const deadline = Date.now() + timeout;
   let last;
@@ -338,6 +428,58 @@ async function until(fn, { timeout = 15_000, interval = 300, label = "condition"
 
 function control(port, pathname) {
   return fetch(`http://127.0.0.1:${port}${pathname}`).then((response) => response.text());
+}
+
+/**
+ * What a phone user would notice first: horizontal overflow, the bundled font missing, or a
+ * control smaller than a 44px touch target. Inline text links are reported separately; the
+ * contract's 44px rule is for controls.
+ */
+const LAYOUT_PROBE = `JSON.stringify((() => {
+  const width = document.documentElement.clientWidth;
+  const visible = (element) => {
+    const box = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    return box.width > 0 && box.height > 0 && style.visibility !== "hidden" && style.opacity !== "0";
+  };
+  const size = (element) => {
+    const box = element.getBoundingClientRect();
+    return { id: element.id || element.getAttribute("aria-label") || element.className || element.tagName, w: Math.round(box.width), h: Math.round(box.height) };
+  };
+  const controls = [...document.querySelectorAll('button, textarea, select, input:not([type=radio]):not([type=checkbox]):not([type=hidden]), label.tile, label.segment, .key-reveal')]
+    .filter(visible).map(size).filter((box) => box.h < 44 || box.w < 44);
+  const links = [...document.querySelectorAll("a")].filter(visible).map(size).filter((box) => box.h < 44);
+  const family = "JetBrainsMonoNL Nerd Font Mono";
+  return {
+    width,
+    dpr: devicePixelRatio,
+    overflow: document.documentElement.scrollWidth > width + 1,
+    coarse: matchMedia("(pointer: coarse)").matches,
+    anyCoarse: matchMedia("(any-pointer: coarse)").matches,
+    fontsLoaded: [...document.fonts].filter((face) => face.family.replace(/"/g, "") === family && face.status === "loaded").length,
+    bodyFont: getComputedStyle(document.body).fontFamily.split(",")[0],
+    smallControls: controls,
+    smallLinks: links.length,
+  };
+})())`;
+
+async function checkLayout(rdp, actor, page) {
+  const layout = await rdp.evaluateJson(actor, LAYOUT_PROBE);
+  check(`${page}: the tab is a phone-width viewport`, layout.width >= 320 && layout.width <= 420, `width=${layout.width} dpr=${layout.dpr} coarse=${layout.coarse}`);
+  check(`${page}: nothing overflows horizontally`, layout.overflow === false);
+  check(`${page}: the bundled font is loaded and used`, layout.fontsLoaded > 0 && layout.bodyFont.includes("JetBrainsMonoNL"), `${layout.fontsLoaded} face(s), body ${layout.bodyFont}`);
+  if (layout.coarse) {
+    check(`${page}: every control is at least 44px under a coarse pointer`, layout.smallControls.length === 0, JSON.stringify(layout.smallControls).slice(0, 400));
+  } else {
+    // The emulator's virtio touchscreen also declares a stylus, so Gecko reports a fine primary
+    // pointer and the pages' (pointer: coarse) sizing is not in effect; a phone without a
+    // stylus reports coarse. Record what this device gets instead of asserting it.
+    note(
+      `${page}: Gecko reports pointer: fine (any-pointer: coarse ${layout.anyCoarse}) on this emulator, so the 44px touch sizing is not in effect; ${layout.smallControls.length} control(s) under 44px: ${JSON.stringify(layout.smallControls.slice(0, 6))}`,
+    );
+  }
+  if (layout.smallLinks) note(`${page}: ${layout.smallLinks} inline text link(s) are shorter than 44px`);
+  return layout;
 }
 
 const optionsCard = `[...document.querySelectorAll(".provider-card")].find((card) => /Brave Search/.test(card.textContent))`;
@@ -393,6 +535,9 @@ async function run() {
     }, { label: "a Fenix content tab", timeout: 30_000, interval: 1_000 });
   }
   const tab = tabs[0];
+  // Fenix shows its first-run cards once a tab is up; they cover the page until dismissed.
+  const onboarding = await completeOnboarding();
+  if (onboarding.length) note(`Fenix onboarding walked: ${onboarding.join(" -> ")}`);
   check("Firefox exposes a content tab over RDP", Boolean(tab), tab?.url);
 
   const base = `moz-extension://${uuid}`;
@@ -414,10 +559,11 @@ async function run() {
   }, { label: "the options page" });
   check("the options page renders on Android", options.cards === 3 && options.password === 3, JSON.stringify(options));
   screenshot("01-options.png");
+  await checkLayout(rdp, current.actor, "options");
 
   await rdp.evaluate(
     current.actor,
-    `(function(){const card=${optionsCard};const input=card.querySelector("input[type=password]");input.value=${JSON.stringify(FAKE_KEY)};input.dispatchEvent(new Event("input",{bubbles:true}));[...card.querySelectorAll("button")].find((button)=>button.textContent.trim()==="Check").click();return "clicked";})()`,
+    `(function(){const card=${optionsCard};const input=card.querySelector("input[type=password]");input.value=${JSON.stringify(FAKE_KEY)};input.dispatchEvent(new Event("input",{bubbles:true}));card.querySelector(".key-check").click();return "clicked";})()`,
   );
   await sleep(1500);
   const status = await until(async () => {
@@ -441,6 +587,10 @@ async function run() {
     return value?.defaultProvider === PROVIDER ? value : null;
   }, { label: "the saved default provider" });
   check("the key and default provider are stored", settings.keys?.[PROVIDER] === FAKE_KEY && settings.defaultProvider === PROVIDER, JSON.stringify(settings));
+  await rdp.evaluate(current.actor, `(function(){const tile=document.querySelector("#default-provider");tile.closest("section").scrollIntoView({block:"start"});return "scrolled";})()`);
+  await sleep(600);
+  screenshot("01b-options-saved.png");
+  await checkLayout(rdp, current.actor, "options with a key");
 
   await rdp.navigate(current.actor, `${base}/src/sidepanel.html`);
   current = await findTab(`${base}/src/sidepanel.html`);
@@ -476,6 +626,7 @@ async function run() {
     mocked.requests.join(", "),
   );
   screenshot("03-panel-answer.png");
+  await checkLayout(rdp, current.actor, "panel");
 
   await control(proxy.control, "/mode?value=never");
   await rdp.evaluate(
@@ -498,6 +649,30 @@ async function run() {
   check("Stop ends the run without an error", stopped.stopHidden === true && stopped.errorHidden === true, JSON.stringify(stopped));
   screenshot("05-panel-stopped.png");
   await control(proxy.control, "/mode?value=stream");
+
+  // A real tap on the question box opens the on-screen keyboard; the composer must stay above it.
+  const field = await rdp.evaluateJson(
+    current.actor,
+    `JSON.stringify((() => { const box = document.getElementById("query").getBoundingClientRect(); return { x: (window.mozInnerScreenX + box.left + box.width / 2) * devicePixelRatio, y: (window.mozInnerScreenY + box.top + box.height / 2) * devicePixelRatio }; })())`,
+  );
+  adb(["shell", "input", "tap", String(Math.round(field.x)), String(Math.round(field.y))]);
+  const keyboardShown = await until(
+    async () => /mInputShown=true|isInputViewShown=true/.test(adb(["shell", "dumpsys", "input_method"])),
+    { label: "the on-screen keyboard", timeout: 10_000, interval: 500 },
+  ).catch(() => false);
+  await sleep(1200);
+  const withKeyboard = await rdp.evaluateJson(
+    current.actor,
+    `JSON.stringify((() => { const form = document.getElementById("ask-form").getBoundingClientRect(); const viewport = window.visualViewport; return { focused: document.activeElement?.id ?? null, composerTop: Math.round(form.top), composerBottom: Math.round(form.bottom), visibleTop: Math.round(viewport.offsetTop), visibleBottom: Math.round(viewport.offsetTop + viewport.height), innerHeight }; })())`,
+  );
+  check("tapping the question box focuses it and opens the keyboard", keyboardShown && withKeyboard.focused === "query", JSON.stringify(withKeyboard));
+  check(
+    "the composer stays above the on-screen keyboard",
+    withKeyboard.composerBottom <= withKeyboard.visibleBottom + 1 && withKeyboard.composerTop >= withKeyboard.visibleTop,
+    JSON.stringify(withKeyboard),
+  );
+  screenshot("06-panel-keyboard.png");
+  adb(["shell", "input", "keyevent", "KEYCODE_BACK"]);
 
   const surface = await rdp.evaluateJson(
     current.actor,
@@ -564,7 +739,7 @@ async function run() {
         provider: PROVIDER,
         results,
         requests: mocked.requests,
-        screenshots: ["01-options.png", "02-panel-ready.png", "03-panel-answer.png", "04-panel-stop.png", "05-panel-stopped.png"],
+        screenshots: ["01-options.png", "01b-options-saved.png", "02-panel-ready.png", "03-panel-answer.png", "04-panel-stop.png", "05-panel-stopped.png", "06-panel-keyboard.png"],
       },
       null,
       2,
