@@ -1,0 +1,605 @@
+/* Search design system: fonts, tokens and the primitives every page shares.
+   The values are the Search app's theme (search-apk: ui/theme/Color.kt, Type.kt, Shape.kt),
+   so the extension and the app read as one product. Pages link this file first and keep
+   only their own layout in their own stylesheet. */
+
+@font-face {
+  font-family: "JetBrainsMonoNL Nerd Font Mono";
+  src: url("../fonts/JetBrainsMonoNLNerdFontMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "JetBrainsMonoNL Nerd Font Mono";
+  src: url("../fonts/JetBrainsMonoNLNerdFontMono-Italic.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "JetBrainsMonoNL Nerd Font Mono";
+  src: url("../fonts/JetBrainsMonoNLNerdFontMono-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "JetBrainsMonoNL Nerd Font Mono";
+  src: url("../fonts/JetBrainsMonoNLNerdFontMono-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "JetBrainsMonoNL Nerd Font Mono";
+  src: url("../fonts/JetBrainsMonoNLNerdFontMono-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+:root {
+  color-scheme: light;
+
+  /* Surfaces, lowest to highest: --bg (page) → --surface-sunken (wells, code) →
+     --surface-raised (cards, the ask bar). */
+  --bg: #fbfbf8;
+  --surface-raised: #ffffff;
+  --surface-sunken: #f2f2ee;
+  --border: #e6e5df;
+  --border-strong: #cfcec6;
+  --text: #15171a;
+  --text-muted: #5f6368;
+  --text-subtle: #6a6e72;
+  /* The single accent: links, citations, the send button, selection, focus. */
+  --accent: #1f40ed;
+  --on-accent: #ffffff;
+  --accent-soft: #e8ecfe;
+  --danger: #cc2a1f;
+  --danger-soft: #fcedeb;
+  --success: #1a7a3c;
+  --success-soft: #e6f4ea;
+  /* The ink call-to-action: the one full-width or page-level primary button. */
+  --cta: #15171a;
+  --on-cta: #ffffff;
+  --shimmer-base: #edece7;
+  --shimmer-highlight: #f8f8f5;
+  --shadow: 0 1px 2px rgb(21 23 26 / 0.04), 0 8px 24px rgb(21 23 26 / 0.06);
+
+  --font: "JetBrainsMonoNL Nerd Font Mono", "JetBrainsMono Nerd Font Mono", "JetBrains Mono",
+    ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* Type scale. Monospace runs wide, so sizes sit below a proportional scale. */
+  --fs-display: 28px;
+  --lh-display: 36px;
+  --fs-title-lg: 19px;
+  --lh-title-lg: 26px;
+  --fs-title: 16px;
+  --lh-title: 23px;
+  --fs-title-sm: 14px;
+  --lh-title-sm: 20px;
+  --fs-body-lg: 15px;
+  --lh-body-lg: 24px;
+  --fs-body: 13px;
+  --lh-body: 20px;
+  --fs-small: 12px;
+  --lh-small: 18px;
+  --fs-label: 11px;
+  --lh-label: 16px;
+
+  /* 4px spacing grid. */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-8: 32px;
+  --s-10: 40px;
+  --s-12: 48px;
+
+  /* Radii: small controls 10, cards 16, the ask bar 24; pills and round buttons are full. */
+  --r-xs: 6px;
+  --r-sm: 10px;
+  --r-md: 16px;
+  --r-lg: 24px;
+  --r-xl: 28px;
+  --r-pill: 999px;
+
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --dur-fast: 120ms;
+  --dur: 200ms;
+}
+
+/* Dark values apply when the system is dark and no explicit choice is stored, or when the
+   stored choice is dark. ui/theme.js sets data-theme before first paint. Keep both blocks
+   identical. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #111212;
+    --surface-raised: #1c1d1d;
+    --surface-sunken: #181919;
+    --border: #2a2c2c;
+    --border-strong: #3b3e3e;
+    --text: #ecece9;
+    --text-muted: #9da0a0;
+    --text-subtle: #838787;
+    --accent: #91a4ff;
+    --on-accent: #111212;
+    --accent-soft: #1c2347;
+    --danger: #ff7a70;
+    --danger-soft: #2e1a18;
+    --success: #7bd39a;
+    --success-soft: #14271b;
+    --cta: #ecece9;
+    --on-cta: #111212;
+    --shimmer-base: #1a1b1b;
+    --shimmer-highlight: #262828;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.35);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111212;
+  --surface-raised: #1c1d1d;
+  --surface-sunken: #181919;
+  --border: #2a2c2c;
+  --border-strong: #3b3e3e;
+  --text: #ecece9;
+  --text-muted: #9da0a0;
+  --text-subtle: #838787;
+  --accent: #91a4ff;
+  --on-accent: #111212;
+  --accent-soft: #1c2347;
+  --danger: #ff7a70;
+  --danger-soft: #2e1a18;
+  --success: #7bd39a;
+  --success-soft: #14271b;
+  --cta: #ecece9;
+  --on-cta: #111212;
+  --shimmer-base: #1a1b1b;
+  --shimmer-highlight: #262828;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.35);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html {
+  background: var(--bg);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scrollbar-color: var(--border-strong) transparent;
+  scrollbar-width: thin;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 400 var(--fs-body) / var(--lh-body) var(--font);
+  font-variant-ligatures: none;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input,
+select,
+textarea {
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p {
+  margin: 0;
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* One focus treatment everywhere: a 2px accent ring that clears the control's edge. */
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ── The mark and the lock-up ────────────────────────────────────────────────
+   <svg class="mark" viewBox="0 0 64 64" aria-hidden="true">
+     <circle class="mark-disc" cx="32" cy="32" r="32"/>
+     <circle class="mark-glyph" cx="29.6" cy="29.6" r="11"/>
+     <path class="mark-glyph" d="M37.4 37.4l8 8"/>
+   </svg>
+   <span class="wordmark"> that svg + <span class="wordmark-text">search</span> </span>
+   Size the lock-up with font-size on .wordmark; the mark follows. */
+.mark {
+  display: block;
+  flex: none;
+  width: 1em;
+  height: 1em;
+}
+
+.mark-disc {
+  fill: var(--accent);
+}
+
+.mark-glyph {
+  fill: none;
+  stroke: var(--on-accent);
+  stroke-width: 5.6;
+  stroke-linecap: round;
+}
+
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28em;
+  color: var(--text);
+  font-size: 20px;
+  line-height: 1;
+  text-decoration: none;
+}
+
+.wordmark .mark {
+  width: 0.86em;
+  height: 0.86em;
+}
+
+.wordmark-text {
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  /* Optical centring: lowercase ink sits low in the em box. */
+  transform: translateY(-0.04em);
+}
+
+/* ── Provider monogram: first letter on a rounded square ───────────────────── */
+.provider-mark {
+  --size: 32px;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--size);
+  height: var(--size);
+  border-radius: calc(var(--size) * 0.3);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-size: calc(var(--size) * 0.5);
+  font-weight: 600;
+  line-height: 1;
+  text-transform: uppercase;
+  user-select: none;
+}
+
+.provider-mark.is-soft {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.provider-mark.is-active {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* ── Buttons ───────────────────────────────────────────────────────────────── */
+.btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  min-height: 36px;
+  padding: 0 var(--s-4);
+  border: 1px solid transparent;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-body);
+  font-weight: 500;
+  line-height: var(--lh-body);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    opacity var(--dur-fast) var(--ease);
+}
+
+.btn:disabled,
+.btn[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.btn-sm {
+  min-height: 28px;
+  padding: 0 var(--s-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+/* Ink: the single most important action on a page. */
+.btn-cta {
+  background: var(--cta);
+  color: var(--on-cta);
+}
+
+.btn-cta:hover:not(:disabled) {
+  opacity: 0.88;
+}
+
+/* Accent: send, and confirmations inside a card. */
+.btn-accent {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.btn-accent:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+/* Outline: secondary actions. */
+.btn-outline {
+  border-color: var(--border-strong);
+  background: var(--surface-raised);
+}
+
+.btn-outline:hover:not(:disabled) {
+  background: var(--surface-sunken);
+}
+
+/* Text: low-emphasis actions; add .is-danger for destructive ones. */
+.btn-text {
+  padding: 0 var(--s-2);
+  color: var(--accent);
+}
+
+.btn-text:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+
+.btn-text.is-danger {
+  color: var(--danger);
+}
+
+.btn-text.is-danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+
+/* Round icon button; give it an aria-label. */
+.btn-icon {
+  width: 36px;
+  min-height: 36px;
+  padding: 0;
+}
+
+.btn-icon.btn-sm {
+  width: 28px;
+}
+
+.btn svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+/* ── Fields ────────────────────────────────────────────────────────────────── */
+.input {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 var(--s-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.input::placeholder {
+  color: var(--text-subtle);
+  opacity: 1;
+}
+
+.input:hover:not(:disabled) {
+  border-color: var(--text-subtle);
+}
+
+.input:focus-visible {
+  border-color: var(--accent);
+  outline-offset: 0;
+}
+
+.input:disabled {
+  background: var(--surface-sunken);
+  color: var(--text-subtle);
+  cursor: not-allowed;
+}
+
+.field-label {
+  display: block;
+  margin-bottom: var(--s-2);
+  color: var(--text-muted);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+.field-help {
+  margin-top: var(--s-2);
+  color: var(--text-muted);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+/* ── Containers ────────────────────────────────────────────────────────────── */
+.card {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+}
+
+/* Section label above a card: small, muted, sentence case. Never uppercase. */
+.eyebrow {
+  color: var(--text-muted);
+  font-size: var(--fs-small);
+  font-weight: 400;
+  line-height: var(--lh-small);
+}
+
+/* ── Notices ───────────────────────────────────────────────────────────────── */
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+}
+
+/* Guidance (a missing key, a first-run hint) is not a failure. */
+.notice.is-info {
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+/* ── Citation pill ─────────────────────────────────────────────────────────── */
+.citation {
+  display: inline-block;
+  min-width: 1.6em;
+  margin: 0 0.15em;
+  padding: 0 0.4em;
+  border-radius: var(--r-xs);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.78em;
+  font-weight: 500;
+  line-height: 1.55;
+  text-align: center;
+  text-decoration: none;
+  vertical-align: 0.08em;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.citation:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* ── Skeleton shimmer for content that is on its way ───────────────────────── */
+.skeleton {
+  display: block;
+  height: 12px;
+  border-radius: var(--r-xs);
+  background: linear-gradient(
+      90deg,
+      var(--shimmer-base) 0%,
+      var(--shimmer-highlight) 50%,
+      var(--shimmer-base) 100%
+    )
+    0 0 / 200% 100%;
+  animation: skeleton-sweep 1.4s linear infinite;
+}
+
+@keyframes skeleton-sweep {
+  from {
+    background-position: 100% 0;
+  }
+
+  to {
+    background-position: -100% 0;
+  }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .btn,
+  .input,
+  .card,
+  .notice,
+  .provider-mark,
+  .citation {
+    border: 1px solid CanvasText;
+  }
+
+  .mark-disc {
+    fill: CanvasText;
+  }
+
+  .mark-glyph {
+    stroke: Canvas;
+  }
+}
