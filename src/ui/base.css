@@ -503,25 +503,33 @@ a:hover {
   line-height: var(--lh-small);
 }
 
-/* ── Notices ───────────────────────────────────────────────────────────────── */
+/* ── Notices ─────────────────────────────────────────────────────────────────
+   A raised card, as in the app: the icon carries the tone, the words stay in the
+   normal text colour. Put a 16px .notice-icon first; it is danger by default. */
 .notice {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s-2) var(--s-3);
   padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--border);
   border-radius: var(--r-md);
-  background: var(--danger-soft);
-  color: var(--danger);
+  background: var(--surface-raised);
+  color: var(--text);
   font-size: var(--fs-body);
   line-height: var(--lh-body);
 }
 
+.notice-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--danger);
+}
+
 /* Guidance (a missing key, a first-run hint) is not a failure. */
-.notice.is-info {
-  border: 1px solid var(--border);
-  background: var(--surface-raised);
-  color: var(--text);
+.notice.is-info .notice-icon {
+  color: var(--accent);
 }
 
 /* ── Citation pill ─────────────────────────────────────────────────────────── */
