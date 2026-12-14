@@ -472,7 +472,8 @@ async function runFirefoxNativeMenu() {
     const sidebarText = tool("tesseract", [sidebarShot, "stdout"]);
     check(
       "Firefox: the real sidebar renders the mock answer",
-      /Grid-scale batteries/.test(sidebarText),
+      // Tesseract often reads the monospace capital G as a 6; the rest of the heading is stable.
+      /[G6]rid-scale\s+batteries/.test(sidebarText),
       sidebarText.replace(/\s+/g, " ").slice(0, 180),
       { optional: true },
     );

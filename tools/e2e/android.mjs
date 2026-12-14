@@ -432,7 +432,7 @@ async function run() {
 
   await rdp.evaluate(
     current.actor,
-    `(function(){const select=document.getElementById("default-provider");select.value=${JSON.stringify(PROVIDER)};select.dispatchEvent(new Event("change",{bubbles:true}));return "changed";})()`,
+    `(function(){const tile=document.querySelector('#default-provider input[type=radio][value=${JSON.stringify(PROVIDER)}]').closest("label");tile.click();return "chosen";})()`,
   );
   const settings = await until(async () => {
     await rdp.evaluate(current.actor, `(function(){browser.storage.local.get("search.settings").then((value)=>{window.__e2eSettings=value["search.settings"];});return "pending";})()`);

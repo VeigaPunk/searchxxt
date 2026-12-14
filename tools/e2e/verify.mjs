@@ -221,7 +221,10 @@ await options.waitForSelector(".provider-card");
 const keyInputs = options.locator(".provider-card input[type=password]");
 const cards = options.locator(".provider-card");
 const checkButtons = options.locator(".provider-card button", { hasText: "Check" });
-const select = options.locator("#default-provider");
+// The default provider is a radio group of tiles: one radio per provider, disabled without a key.
+const defaultGroup = options.locator("#default-provider");
+const defaultRadio = (id) => defaultGroup.locator(`input[type=radio][value="${id}"]`);
+const chosenDefault = () => defaultGroup.locator("input:checked").evaluateAll((inputs) => inputs.map((input) => input.value));
 const numberInput = options.locator("#min-selection-length");
 const rowStatus = async (index) => ((await cards.nth(index).locator(".status").textContent()) ?? "").replace(/\s+/g, " ");
 
@@ -255,15 +258,58 @@ await checkButtons.nth(2).click();
 await options.waitForTimeout(900);
 const allKeys = (await settingsOf(sw))?.keys ?? {};
 check("all three keys are stored", allKeys.exa && allKeys.parallel && allKeys.brave, JSON.stringify(allKeys));
-const labels = await select.locator("option").allTextContents();
-check("the default provider select lists every provider with a key", labels.join("|") === "Exa|Parallel|Brave Search", labels.join("|"));
+const enabledTiles = await defaultGroup
+  .locator("input[type=radio]:not(:disabled)")
+  .evaluateAll((inputs) => inputs.map((input) => input.closest("label")?.querySelector(".tile-name")?.textContent.trim() ?? ""));
+check(
+  "every provider with a key can be chosen as the default",
+  enabledTiles.join("|") === "Exa|Parallel|Brave Search",
+  enabledTiles.join("|"),
+);
+check("exactly one default provider is chosen", (await chosenDefault()).join() === "exa", (await chosenDefault()).join());
 
-await select.selectOption("brave");
+await defaultRadio("brave").check();
 await options.waitForTimeout(400);
-check("choosing a default provider in the page saves it", (await settingsOf(sw))?.defaultProvider === "brave", String((await settingsOf(sw))?.defaultProvider));
-await select.selectOption("exa");
+check("choosing a default provider tile saves it", (await settingsOf(sw))?.defaultProvider === "brave", String((await settingsOf(sw))?.defaultProvider));
+// Arrow keys move the choice inside the radio group, like any radio group.
+await defaultRadio("brave").focus();
+await options.keyboard.press("ArrowLeft");
+await options.waitForTimeout(400);
+check(
+  "the arrow keys move the default provider choice",
+  (await settingsOf(sw))?.defaultProvider === "parallel" && (await chosenDefault()).join() === "parallel",
+  String((await settingsOf(sw))?.defaultProvider),
+);
+await defaultRadio("exa").check();
 await options.waitForTimeout(400);
 check("changing it back saves again", (await settingsOf(sw))?.defaultProvider === "exa");
+
+// Removing a key asks first; Cancel keeps it, confirming removes it and hands the default on.
+const braveCard = cards.nth(2);
+await braveCard.locator(".key-remove").click();
+check("Remove asks for confirmation first", await braveCard.getByRole("button", { name: "Remove key" }).isVisible());
+await braveCard.getByRole("button", { name: "Cancel" }).click();
+await options.waitForTimeout(300);
+check("cancelling keeps the key", Boolean((await settingsOf(sw))?.keys?.brave));
+await defaultRadio("brave").check();
+await options.waitForTimeout(400);
+await braveCard.locator(".key-remove").click();
+await braveCard.getByRole("button", { name: "Remove key" }).click();
+await options.waitForTimeout(600);
+const afterRemove = await settingsOf(sw);
+check("confirming removes the key", !afterRemove?.keys?.brave, JSON.stringify(Object.keys(afterRemove?.keys ?? {})));
+check(
+  "removing the default's key hands the default to a provider that still has one",
+  afterRemove?.defaultProvider && afterRemove.defaultProvider !== "brave" && Boolean(afterRemove.keys?.[afterRemove.defaultProvider]),
+  String(afterRemove?.defaultProvider),
+);
+check("a provider without a key cannot be chosen", await defaultRadio("brave").isDisabled());
+await keyInputs.nth(2).fill("brave-live-key-9012");
+await checkButtons.nth(2).click();
+await options.waitForTimeout(900);
+await defaultRadio("exa").check();
+await options.waitForTimeout(400);
+check("the Brave key is stored again and Exa is the default", Boolean((await settingsOf(sw))?.keys?.brave) && (await settingsOf(sw))?.defaultProvider === "exa");
 
 await numberInput.fill("12");
 await numberInput.dispatchEvent("change");
@@ -534,6 +580,100 @@ if (stopVisible) {
 }
 await panel.screenshot({ path: path.join(EVIDENCE, "04-panel-stopped.png"), fullPage: true });
 console.log("    screenshot: 04-panel-stopped.png");
+
+// ---------------------------------------------------------------- composer, Copy, Appearance
+console.log("\n== Phase 6: composer keys, Stop in the send slot, Copy, Appearance ==");
+mockState.answerMode = "stream";
+const query = panel.locator("#query");
+const askedQuestion = () => panel.evaluate(() => document.querySelector("#question")?.textContent ?? "");
+
+await query.fill("first line");
+await query.press("Shift+Enter");
+await query.pressSequentially("second line");
+await panel.waitForTimeout(600);
+check(
+  "Shift+Enter starts a new line and does not send",
+  (await query.inputValue()) === "first line\nsecond line" && (await askedQuestion()) !== "first line",
+  JSON.stringify(await query.inputValue()),
+);
+await query.fill("why are grid batteries the default peaker");
+await query.press("Enter");
+await panel.waitForFunction(() => document.querySelector("#question")?.textContent === "why are grid batteries the default peaker", null, { timeout: 5000 }).catch(() => {});
+check("Enter sends the question", (await askedQuestion()) === "why are grid batteries the default peaker", await askedQuestion());
+await panel.waitForFunction(() => (document.querySelector("#answer")?.textContent ?? "").includes("Grid-scale batteries"), null, { timeout: 15000 }).catch(() => {});
+
+// Stop and Send share one slot: exactly one of them is visible at a time, at the same place.
+mockState.answerMode = "never";
+const sendBox = await panel.locator("#ask").boundingBox();
+await query.fill("stream slowly please");
+await query.press("Enter");
+await panel.waitForTimeout(700);
+const stopBox = await panel.locator("#stop").boundingBox();
+check(
+  "while an answer streams, Stop replaces Send in its slot",
+  (await panel.locator("#stop").isVisible()) &&
+    !(await panel.locator("#ask").isVisible()) &&
+    sendBox !== null &&
+    stopBox !== null &&
+    Math.abs(sendBox.x - stopBox.x) < 2 &&
+    Math.abs(sendBox.y - stopBox.y) < 2,
+  `send=${JSON.stringify(sendBox)} stop=${JSON.stringify(stopBox)}`,
+);
+await panel.keyboard.press("Escape");
+await panel.waitForTimeout(500);
+check(
+  "Escape stops the answer and Send comes back",
+  !(await panel.locator("#stop").isVisible()) && (await panel.locator("#ask").isVisible()),
+  (await panel.locator("#status").textContent()) ?? "",
+);
+
+// Copy answer puts the answer text, with its sources, on the clipboard.
+mockState.answerMode = "stream";
+// Extension origins cannot be granted clipboard-read, so the write is observed instead.
+await panel.evaluate(() => {
+  const write = navigator.clipboard.writeText.bind(navigator.clipboard);
+  navigator.clipboard.writeText = (text) => {
+    window.__e2eCopied = text;
+    return write(text).catch(() => {});
+  };
+});
+await query.fill("why are grid batteries the default peaker");
+await query.press("Enter");
+await panel.waitForFunction(() => (document.querySelector("#answer")?.textContent ?? "").includes("Grid-scale batteries"), null, { timeout: 15000 }).catch(() => {});
+await panel.waitForFunction(() => document.querySelector("#stop")?.hidden === true, null, { timeout: 15000 }).catch(() => {});
+await panel.locator("#copy-answer").click();
+await panel.waitForTimeout(300);
+const copied = String(await panel.evaluate(() => window.__e2eCopied ?? ""));
+check("Copy answer confirms the copy", ((await panel.locator("#status").textContent()) ?? "").includes("copied"));
+check("Copy answer copies the answer text", copied.includes("Grid-scale batteries"), copied.slice(0, 120));
+check("Copy answer includes the sources", /https:\/\//.test(copied), copied.slice(-160));
+
+// Appearance: the choice in Options applies at once and reaches the open panel.
+const themeOf = (target) => target.evaluate(() => ({
+  attribute: document.documentElement.dataset.theme ?? "system",
+  background: getComputedStyle(document.body).backgroundColor,
+}));
+const systemPanel = await themeOf(panel);
+await options.bringToFront();
+await options.locator('#theme-choice input[name=theme][value="dark"]').check();
+await options.waitForTimeout(400);
+const darkOptions = await themeOf(options);
+const darkPanel = await themeOf(panel);
+check("choosing Dark applies to the options page", darkOptions.attribute === "dark", JSON.stringify(darkOptions));
+check(
+  "choosing Dark reaches the open side panel",
+  darkPanel.attribute === "dark" && darkPanel.background !== systemPanel.background,
+  `${JSON.stringify(systemPanel)} -> ${JSON.stringify(darkPanel)}`,
+);
+await panel.screenshot({ path: path.join(EVIDENCE, "05-panel-dark.png"), fullPage: true });
+const reopened = await context.newPage();
+await reopened.goto(`chrome-extension://${extensionId}/src/sidepanel.html`);
+check("a newly opened panel starts in the chosen appearance", (await themeOf(reopened)).attribute === "dark");
+await reopened.close();
+await options.locator('#theme-choice input[name=theme][value="system"]').check();
+await options.waitForTimeout(400);
+check("choosing System returns the panel to the system setting", (await themeOf(panel)).attribute === "system");
+console.log("    screenshot: 05-panel-dark.png");
 
 // ---------------------------------------------------------------- summary
 console.log("\n== Summary ==");

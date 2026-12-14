@@ -215,7 +215,21 @@ try {
   const allKeys = await driver.execute(`return browser.storage.local.get("search.settings").then((r) => r["search.settings"]?.keys ?? {})`);
   check("all three provider keys are stored", Boolean(allKeys.exa && allKeys.parallel && allKeys.brave), JSON.stringify(allKeys));
 
-  await driver.selectOption("#default-provider", "exa");
+  // The default provider is a radio group of tiles; a user clicks the tile.
+  await driver.execute(`document.querySelector('#default-provider input[type=radio][value="parallel"]').closest("label").click();`);
+  await sleep(400);
+  const tileChoice = await driver.execute(`return browser.storage.local.get("search.settings").then((r) => r["search.settings"]?.defaultProvider)`);
+  check("clicking a default provider tile saves it", tileChoice === "parallel", String(tileChoice));
+  await driver.execute(`document.querySelector('#default-provider input[type=radio][value="exa"]').closest("label").click();`);
+  await sleep(400);
+  const checkedTile = await driver.execute(`return document.querySelector("#default-provider input:checked")?.value ?? null`);
+  check("the Exa tile is the checked default again", checkedTile === "exa", String(checkedTile));
+
+  // Appearance: Dark applies to this page at once.
+  await driver.execute(`document.querySelector('#theme-choice input[name=theme][value="dark"]').click();`);
+  await sleep(300);
+  const optionsTheme = await driver.execute(`return document.documentElement.dataset.theme ?? "system"`);
+  check("choosing Dark applies to the options page", optionsTheme === "dark", optionsTheme);
   await driver.execute(`document.querySelector("#min-selection-length").value = "9"; document.querySelector("#min-selection-length").dispatchEvent(new Event("change", { bubbles: true }));`);
   await sleep(300);
   writeFileSync(path.join(EVIDENCE, "01-options.png"), await driver.screenshot());
@@ -342,10 +356,20 @@ try {
   await driver.newTab(`${extBase}/src/sidepanel.html`);
   await until(() => driver.execute("return document.querySelector('#ask-form') !== null"), { label: "the panel page" });
   await sleep(600);
+  const panelTheme = await driver.execute(`return document.documentElement.dataset.theme ?? "system"`);
+  check("the panel opens in the appearance chosen in Options", panelTheme === "dark", panelTheme);
+  writeFileSync(path.join(EVIDENCE, "02-panel-dark.png"), await driver.screenshot());
+  await driver.execute(`globalThis.searchTheme.set("system");`);
 
   state.answerMode = "stream";
-  await driver.execute(`document.querySelector("#query").value = "why are grid batteries the default peaker";`);
-  await driver.click("#ask");
+  // Enter in the question box sends it.
+  await driver.execute(`
+    const query = document.querySelector("#query");
+    query.value = "why are grid batteries the default peaker";
+    query.dispatchEvent(new Event("input", { bubbles: true }));
+    query.focus();
+    query.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  `);
   await until(() => driver.execute("return (document.querySelector('#answer')?.textContent ?? '').length > 0"), { label: "the streamed answer" });
   await sleep(800);
   const panel = await driver.execute(`
@@ -380,6 +404,7 @@ try {
   await sleep(900);
   const stopVisible = await driver.execute(`return !document.querySelector("#stop").hidden`);
   check("the Stop button appears while streaming", stopVisible === true);
+  check("Stop takes the Send button's place", (await driver.execute(`return document.querySelector("#ask").hidden`)) === true);
   if (stopVisible) {
     await driver.click("#stop");
     await sleep(500);
