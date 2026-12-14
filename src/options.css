@@ -8,8 +8,12 @@
 }
 
 /* ── Masthead ──────────────────────────────────────────────────────────────── */
+.masthead-wordmark {
+  font-size: 24px;
+}
+
 .page-title {
-  margin-top: var(--s-8);
+  margin-top: var(--s-6);
   font-size: var(--fs-display);
   font-weight: 600;
   line-height: var(--lh-display);
@@ -22,6 +26,15 @@
   color: var(--text-muted);
   font-size: var(--fs-body-lg);
   line-height: var(--lh-body-lg);
+  text-wrap: balance;
+}
+
+/* No one-word last lines in running copy. */
+.field-help,
+.step-text,
+.status-text,
+.remove-confirm-text {
+  text-wrap: pretty;
 }
 
 /* ── Sections ──────────────────────────────────────────────────────────────── */
@@ -101,7 +114,8 @@ svg:not(.mark) .icon-fill {
 /* ── Provider rows ─────────────────────────────────────────────────────────── */
 .provider-card {
   position: relative;
-  padding: var(--s-4) var(--s-4) var(--s-3);
+  /* The empty, reserved status line sits in the bottom padding: 20 above, 26 below. */
+  padding: var(--s-5) var(--s-4) var(--s-1);
   container-type: inline-size;
 }
 
@@ -156,9 +170,7 @@ svg:not(.mark) .icon-fill {
 }
 
 .provider-link {
-  --target: 36px;
-  min-height: var(--target);
-  margin: calc((var(--lh-title) - var(--target)) / 2) calc(var(--s-2) * -1) 0 0;
+  margin: -2px calc(var(--s-2) * -1) 0 0;
 }
 
 .provider-link svg {
@@ -331,7 +343,7 @@ svg:not(.mark) .icon-fill {
   }
 
   .provider-link {
-    margin: calc(var(--s-2) * -1) 0 calc(var(--s-2) * -1) calc(32px + var(--s-3) - var(--s-2));
+    margin: var(--s-1) 0 0 32px;
   }
 }
 
@@ -341,7 +353,7 @@ svg:not(.mark) .icon-fill {
   align-items: flex-start;
   gap: var(--s-2);
   min-height: var(--lh-small);
-  margin-top: var(--s-2);
+  margin-top: var(--s-1);
   color: var(--text-muted);
   font-size: var(--fs-small);
   line-height: var(--lh-small);
@@ -437,15 +449,22 @@ svg:not(.mark) .icon-fill {
   color: var(--text-subtle);
 }
 
+/* One line, pinned to the tile's foot, so the three tiles line up whatever the name does. */
 .tile-note {
-  min-height: var(--lh-label);
+  max-width: 100%;
+  min-height: var(--lh-small);
+  margin-top: auto;
+  overflow: hidden;
   color: var(--text-muted);
-  font-size: var(--fs-label);
-  line-height: var(--lh-label);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tile.is-selected .tile-note {
   color: var(--accent);
+  font-weight: 500;
 }
 
 /* ── Setting cards: selection length, appearance ───────────────────────────── */
@@ -453,8 +472,9 @@ svg:not(.mark) .icon-fill {
   padding: var(--s-4);
 }
 
+/* The reserved status line is the card's bottom padding while it is empty. */
 .setting-card:has(.setting-status) {
-  padding-bottom: var(--s-3);
+  padding: var(--s-5) var(--s-4) var(--s-1);
 }
 
 .setting-row {
@@ -568,7 +588,7 @@ svg:not(.mark) .icon-fill {
 .segment:has(:focus-visible) {
   z-index: 2;
   outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline-offset: -3px;
 }
 
 .segment-input {
@@ -671,11 +691,15 @@ svg:not(.mark) .icon-fill {
 
 /* ── Touch: 44px targets ───────────────────────────────────────────────────── */
 @media (pointer: coarse) {
-  .btn,
-  .btn-sm,
+  .btn:not(.btn-sm),
   .input,
   .segment {
     min-height: 44px;
+  }
+
+  /* Compact look kept; the invisible target grows to 44px. */
+  .btn-sm::after {
+    inset: -8px 0;
   }
 
   .btn-icon {
@@ -684,10 +708,6 @@ svg:not(.mark) .icon-fill {
 
   .key-reveal {
     width: 44px;
-  }
-
-  .provider-link {
-    --target: 44px;
   }
 
   .page-footer a {

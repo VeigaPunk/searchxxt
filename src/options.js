@@ -6,9 +6,12 @@ import { PROVIDERS, PROVIDER_IDS, SearchError, keyPreview } from "./lib/contract
 import {
   MIN_SELECTION_CEILING,
   MIN_SELECTION_FLOOR,
+  SETTINGS_KEY,
   configuredProviders,
   createSettingsStore,
+  normalizeSettings,
 } from "./lib/storage.js";
+import { api } from "./lib/browser-api.js";
 import { providerModule } from "./providers/index.js";
 import { sanitizeDetail } from "./lib/errors.js";
 
@@ -91,7 +94,7 @@ let writeQueue = Promise.resolve();
 let saveStatusTimer = 0;
 
 globalThis.document?.addEventListener("DOMContentLoaded", () => {
-  store = createSettingsStore(chrome.storage.local);
+  store = createSettingsStore(api.storage.local);
 
   elements.rows = document.getElementById("provider-rows");
   elements.defaultProvider = document.getElementById("default-provider");
@@ -122,8 +125,29 @@ globalThis.document?.addEventListener("DOMContentLoaded", () => {
   }
 
   wireTheme();
+  // Another options tab (or any other extension page) may change settings; follow it.
+  api.storage.onChanged?.addListener((changes, areaName) => {
+    if (areaName === "local" && Object.hasOwn(changes, SETTINGS_KEY) && settings) {
+      applyExternalSettings(changes[SETTINGS_KEY].newValue);
+    }
+  });
   void loadSettings();
 });
+
+/**
+ * Repaints from settings written elsewhere. Typed keys, focus and a minimum length the
+ * user is still editing are left alone; this page's own writes arrive here too and
+ * repaint to the same state.
+ */
+function applyExternalSettings(value) {
+  settings = normalizeSettings(value);
+  paintAll();
+  const editing = document.activeElement === elements.minLength;
+  if (!editing && elements.minLength.value !== String(settings.minSelectionLength)) {
+    paintMinLength();
+    setStatus(elements.minLengthStatus, "", "");
+  }
+}
 
 async function loadSettings() {
   try {
@@ -257,7 +281,7 @@ function createProviderRow(id) {
 
   identity.append(name, state);
 
-  const keyLink = externalLink(provider.apiKeysUrl, "Get a key", "btn btn-text provider-link");
+  const keyLink = externalLink(provider.apiKeysUrl, "Get a key", "btn btn-text btn-sm provider-link");
   keyLink.setAttribute("aria-label", `Get a ${provider.label} API key (opens in a new tab)`);
   keyLink.append(svgIcon("", ICONS.external));
 
@@ -510,7 +534,7 @@ function paintDefaultProvider() {
     tile.classList.toggle("is-selected", chosen);
     tile.classList.toggle("is-disabled", !configured);
     mark.classList.toggle("is-active", chosen);
-    note.textContent = configured ? (chosen ? "Default" : "") : "Add a key first";
+    note.textContent = configured ? (chosen ? "Default" : "") : "No key yet";
   }
 }
 
