@@ -11,20 +11,28 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Added
 
-- An Appearance setting in Options: System, Light or Dark. System follows your computer's setting; a change applies to every open Search page at once and is kept on this device only.
-- The JetBrains Mono NL Nerd Font Mono typeface is bundled with the extension under the SIL Open Font License 1.1; its licence ships in `src/fonts/OFL.txt`. No font is loaded from the network.
-- `npm run icons` renders every icon and the Edge logo from one source, `store/brand/mark.svg`, and `npm test` fails when a committed icon drifts from it.
-- The package validator refuses a package whose fonts ship without `OFL.txt`, whose stylesheets point at a font or file that is not packaged, whose pages or modules load a script, stylesheet or module that is not packaged, or that loads any of these from the network.
-- The package validator also refuses colour literals (hex, `rgb()`, `hsl()`, named colours) and any typeface other than `var(--font)` in page stylesheets; only `src/ui/base.css` defines colours and the font.
+- Appearance setting in Settings: System, Light or Dark. System follows your computer; a choice applies at once to every open Search page and is kept on this device only.
+- Copy answer: copies the answer text with its sources.
+- Retry on an answer that was stopped or failed.
+- Enter while an answer is still arriving stops it and asks the new question.
+- Citation pills jump to their source in the list and highlight it.
+- A placeholder while the answer is on its way, and a letter in place of a source's icon until the icon loads or when it has none.
+- Answers in right-to-left languages are laid out right to left.
 
 ### Changed
 
-- A new look shared with the Search app for Android: the same colours, type, spacing and controls, in light and dark.
-- The question box is docked at the bottom of the side panel. Enter sends; Shift+Enter starts a new line.
-- The default provider is chosen from tiles in Options.
-- A new icon: the Search app's mark, a white lens on a blue disc, at every size; the 16 px toolbar icon is fitted to the pixel grid so it stays sharp.
-- The store tiles and the side panel screenshot are drawn with the extension's own stylesheet and font.
+- A new look, shared with the Search app for Android: its colours, its lock-up and icon, and its typeface, JetBrains Mono NL Nerd Font Mono, which is bundled with the extension under the SIL Open Font License 1.1 and never loaded from the network.
+- The side panel reads as a thread: your question is the title, the answer and its sources follow, and the question box is docked at the bottom. Enter sends, Shift+Enter starts a new line, and Stop takes the place of Send while an answer arrives.
+- Settings is rebuilt. Providers are one list; a saved key is shown masked with Replace and Remove, and Remove asks for confirmation. A key is still saved only after the provider accepts it. The default provider is chosen from tiles, the minimum selection length has − and + buttons, and changes made in another tab appear at once.
+- Accessibility: everything is reachable by keyboard and focus is never lost, status changes are announced, touch targets are at least 44 px, text and controls meet contrast requirements (field edges included), and Windows high-contrast (forced colours) is supported.
 - Version 0.2.0.
+
+### Fixed
+
+- Links and text in an answer can be clicked and selected while the answer is still arriving.
+- Bracketed numbers that are not citations, such as years (`[2024]`) or `arr[3]`, no longer disappear from answers.
+- Searching highlighted text from the context menu no longer replaces a question you were typing in the panel.
+- The saved API key is no longer written back into its field in Settings.
 
 ## [0.1.1] - 2026-12-12
 

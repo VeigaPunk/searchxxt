@@ -22,7 +22,7 @@ Chrome and Edge read the short description from the package manifest `descriptio
 
 ## Full description (Chrome Web Store)
 
-Plain text, no HTML. Paste as-is. 2713 characters.
+Plain text, no HTML. Paste as-is. 2822 characters.
 
 ```text
 Search is a browser extension for asking a question and reading a cited answer without leaving the page you are on.
@@ -31,7 +31,7 @@ Ask in the side panel, or highlight text on any page and choose the Search entry
 
 HOW IT WORKS
 
-1. Add your own API key for Exa, Parallel or Brave Search in Options, then press Check. A key is saved only after the provider accepts it.
+1. Add your own API key for Exa, Parallel or Brave Search in Options, then press Check and save. A key is saved only after the provider accepts it.
 2. Pick the provider you want to use. This is the only provider your questions are sent to.
 3. Ask a question from the side panel, or highlight text and use the context menu. Read the answer, follow the numbered citations, or press Stop.
 
@@ -40,8 +40,8 @@ FEATURES
 - Streamed answers with numbered citations and a source list.
 - One question per answer, with no chat history to manage.
 - Context-menu search for plain page text; the entry appears only when the selection is at least as long as your minimum (9 characters by default).
-- Per-provider key check, masked key display, and a Remove button.
-- A Stop button for an answer that is still streaming.
+- Per-provider key check, masked key display, and Replace and Remove buttons (Remove asks first).
+- A Stop button for an answer that is still streaming, a Copy button for a finished one, and Retry after a stop or failure.
 - Light and dark appearance: follow your system setting, or choose one in Options.
 - No account, no sign-in, no history, and no project server.
 
@@ -70,7 +70,7 @@ Search is an independent project. It is not affiliated with, endorsed by or spon
 
 ## Full description (Microsoft Edge Add-ons)
 
-Partner Center's description field requires 250–10,000 characters and rejects bare URLs and domains. This version is 2689 characters and contains no URL or domain.
+Partner Center's description field requires 250–10,000 characters and rejects bare URLs and domains. This version is 2798 characters and contains no URL or domain.
 
 ```text
 Search is a browser extension for asking a question and reading a cited answer without leaving the page you are on.
@@ -79,7 +79,7 @@ Ask in the side panel, or highlight text on any page and choose the Search entry
 
 HOW IT WORKS
 
-1. Add your own API key for Exa, Parallel or Brave Search in Options, then press Check. A key is saved only after the provider accepts it.
+1. Add your own API key for Exa, Parallel or Brave Search in Options, then press Check and save. A key is saved only after the provider accepts it.
 2. Pick the provider you want to use. This is the only provider your questions are sent to.
 3. Ask a question from the side panel, or highlight text and use the context menu. Read the answer, follow the numbered citations, or press Stop.
 
@@ -88,8 +88,8 @@ FEATURES
 - Streamed answers with numbered citations and a source list.
 - One question per answer, with no chat history to manage.
 - Context-menu search for plain page text; the entry appears only when the selection is at least as long as your minimum (9 characters by default).
-- Per-provider key check, masked key display, and a Remove button.
-- A Stop button for an answer that is still streaming.
+- Per-provider key check, masked key display, and Replace and Remove buttons (Remove asks first).
+- A Stop button for an answer that is still streaming, a Copy button for a finished one, and Retry after a stop or failure.
 - Light and dark appearance: follow your system setting, or choose one in Options.
 - No account, no sign-in, no history, and no project server.
 
@@ -223,7 +223,7 @@ Ask a question or highlight text and get a streamed answer with numbered citatio
 
 ### Description
 
-Plain text, no HTML. 2717 characters (addons-server limit 15,000).
+Plain text, no HTML. 2826 characters (addons-server limit 15,000).
 
 ```text
 Search is a Firefox extension for asking a question and reading a cited answer in the sidebar without leaving the page you are on.
@@ -232,7 +232,7 @@ Ask in the sidebar, or highlight text on any page and choose the Search entry fr
 
 HOW IT WORKS
 
-1. Add your own API key for Exa, Parallel or Brave Search in Options, then press Check. A key is saved only after the provider accepts it.
+1. Add your own API key for Exa, Parallel or Brave Search in Options, then press Check and save. A key is saved only after the provider accepts it.
 2. Pick the provider you want to use. This is the only provider your questions are sent to.
 3. Ask a question in the sidebar, or highlight text and use the context menu. Read the answer, follow the numbered citations, or press Stop.
 
@@ -241,8 +241,8 @@ FEATURES
 - Streamed answers with numbered citations and a source list.
 - One question per answer, with no chat history to manage.
 - Context-menu search for plain page text; the entry appears only when the selection is at least as long as your minimum (9 characters by default).
-- Per-provider key check, masked key display, and a Remove button.
-- A Stop button for an answer that is still streaming.
+- Per-provider key check, masked key display, and Replace and Remove buttons (Remove asks first).
+- A Stop button for an answer that is still streaming, a Copy button for a finished one, and Retry after a stop or failure.
 - Light and dark appearance: follow your system setting, or choose one in Options.
 - No account, no sign-in, no history, and no project server.
 
@@ -279,7 +279,7 @@ MIT, copyright (c) 2026 VeigaPunk.
 
 ### Reviewer notes
 
-- Search needs an API key to produce an answer, and no credentials are bundled. Create a key with Exa, Parallel or Brave Search using the links in the description, paste it into the extension's Options page, press Check, and wait for the key to be accepted and saved.
+- Search needs an API key to produce an answer, and no credentials are bundled. Create a key with Exa, Parallel or Brave Search using the links in the description, paste it into the extension's Options page, press Check and save, and wait for the key to be accepted and saved.
 - To exercise the extension: open the toolbar button to show the sidebar, type a question and submit it, then watch the answer stream. Highlight at least 9 characters of plain text (not a link or image) on a normal http:// or https:// page, open the context menu, and choose the Search entry.
 - Without a key, the panel shows "Add an API key in Settings to start searching." and the context-menu entry reads "Search …" without a provider name; clicking it opens the Options page.
 - All API requests go only to https://api.exa.ai, https://api.parallel.ai and https://api.search.brave.com. Redirects are refused so an API key cannot be forwarded to another host. The only other network requests are provider-supplied favicon images over HTTPS, loaded when a source list renders, and pages you open by clicking a source link.
