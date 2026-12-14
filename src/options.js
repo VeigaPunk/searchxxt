@@ -1,13 +1,67 @@
-// The options page is the only configuration surface. Provider cards are built
-// from the shared contract, and every change is saved through the settings store
-// so its normalization keeps storage canonical.
+// The options page is the only configuration surface. Provider rows and the default
+// provider tiles are built from the shared contract, and every change is saved through
+// the settings store so its normalization keeps storage canonical.
 
 import { PROVIDERS, PROVIDER_IDS, SearchError, keyPreview } from "./lib/contract.js";
-import { configuredProviders, createSettingsStore } from "./lib/storage.js";
+import {
+  MIN_SELECTION_CEILING,
+  MIN_SELECTION_FLOOR,
+  configuredProviders,
+  createSettingsStore,
+} from "./lib/storage.js";
 import { providerModule } from "./providers/index.js";
 import { sanitizeDetail } from "./lib/errors.js";
 
-const store = createSettingsStore(chrome.storage.local);
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+/** How long the page-level save message stays on screen. */
+const SAVE_STATUS_MS = { success: 3200, error: 8000 };
+
+/** Asks password managers to leave the API key fields alone. */
+const PASSWORD_MANAGER_OPT_OUT = {
+  "data-1p-ignore": "true",
+  "data-lpignore": "true",
+  "data-bwignore": "true",
+  "data-form-type": "other",
+};
+
+/**
+ * What the minimum selection length field should do with [raw]: the value to save (null
+ * when nothing can be saved) and the message that says what happened, including any
+ * correction. Mirrors the clamping in storage.normalizeSettings.
+ */
+export function minLengthOutcome(raw) {
+  const text = String(raw ?? "").trim();
+  const number = text === "" ? Number.NaN : Number(text);
+  if (!Number.isFinite(number)) {
+    return {
+      value: null,
+      tone: "error",
+      message: `Enter a whole number from ${MIN_SELECTION_FLOOR} to ${MIN_SELECTION_CEILING}.`,
+    };
+  }
+  const whole = Math.trunc(number);
+  if (whole < MIN_SELECTION_FLOOR) {
+    return {
+      value: MIN_SELECTION_FLOOR,
+      tone: "success",
+      message: `${MIN_SELECTION_FLOOR} is the smallest length. Saved as ${MIN_SELECTION_FLOOR}.`,
+    };
+  }
+  if (whole > MIN_SELECTION_CEILING) {
+    return {
+      value: MIN_SELECTION_CEILING,
+      tone: "success",
+      message: `${MIN_SELECTION_CEILING} is the largest length. Saved as ${MIN_SELECTION_CEILING}.`,
+    };
+  }
+  if (whole !== number) {
+    return { value: whole, tone: "success", message: `Lengths are whole numbers. Saved as ${whole}.` };
+  }
+  return { value: whole, tone: "success", message: "Saved." };
+}
+
+let store = null;
 
 /** Canonical stored settings; null until the first load finishes. */
 let settings = null;
@@ -17,32 +71,57 @@ const elements = {
   defaultProvider: null,
   minLength: null,
   minLengthStatus: null,
+  steppers: [],
   saveStatus: null,
   setupGuide: null,
   setupLinks: null,
+  themeInputs: [],
+  version: null,
 };
 
-/** Provider id -> the card's elements and transient check state. */
+/** Provider id -> the row's elements and transient check state. */
 const rows = new Map();
+
+/** Provider id -> the default-provider tile's elements. */
+const tiles = new Map();
 
 /** Serializes writes so a slow check cannot overwrite a newer change. */
 let writeQueue = Promise.resolve();
 
-document.addEventListener("DOMContentLoaded", () => {
+let saveStatusTimer = 0;
+
+globalThis.document?.addEventListener("DOMContentLoaded", () => {
+  store = createSettingsStore(chrome.storage.local);
+
   elements.rows = document.getElementById("provider-rows");
   elements.defaultProvider = document.getElementById("default-provider");
   elements.minLength = document.getElementById("min-selection-length");
   elements.minLengthStatus = document.getElementById("min-selection-status");
+  elements.steppers = [...document.querySelectorAll(".stepper-button")];
   elements.saveStatus = document.getElementById("save-status");
   elements.setupGuide = document.getElementById("setup-guide");
   elements.setupLinks = document.getElementById("setup-provider-links");
+  elements.themeInputs = [...document.querySelectorAll('input[name="theme"]')];
+  elements.version = document.getElementById("version");
 
   paintSetupLinks();
-  for (const id of PROVIDER_IDS) rows.set(id, createProviderRow(id));
+  paintVersion();
+  for (const id of PROVIDER_IDS) {
+    rows.set(id, createProviderRow(id));
+    tiles.set(id, createDefaultTile(id));
+  }
 
-  elements.defaultProvider.addEventListener("change", handleDefaultChange);
-  elements.minLength.addEventListener("change", handleMinLengthChange);
+  elements.minLength.addEventListener("change", () => void handleMinLengthChange());
+  elements.minLength.addEventListener("input", () => {
+    elements.minLength.removeAttribute("aria-invalid");
+    setStatus(elements.minLengthStatus, "", "");
+    paintSteppers();
+  });
+  for (const button of elements.steppers) {
+    button.addEventListener("click", () => handleStep(Number(button.dataset.step)));
+  }
 
+  wireTheme();
   void loadSettings();
 });
 
@@ -50,34 +129,86 @@ async function loadSettings() {
   try {
     settings = await store.load();
   } catch {
-    setStatus(elements.saveStatus, "Settings could not be loaded. Reload the page.", "error");
+    showSaveStatus("Settings could not be loaded. Reload the page.", "error");
     return;
   }
+  paintAll();
+  paintMinLength();
+}
+
+function paintAll() {
   for (const id of PROVIDER_IDS) paintRow(id);
   paintDefaultProvider();
-  paintMinLength();
   paintSetupGuide();
+}
+
+// ------------------------------------------------------------------ small builders
+
+function svgIcon(className, paths) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  if (className) svg.setAttribute("class", className);
+  for (const spec of paths) {
+    const [tag, attributes] = typeof spec === "string" ? ["path", { d: spec }] : spec;
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+    svg.append(node);
+  }
+  return svg;
+}
+
+const ICONS = {
+  check: ["M3.4 8.4l3 3 6.2-6.8"],
+  alert: [["circle", { cx: "8", cy: "8", r: "6.2" }], "M8 4.9v3.5", "M8 11.1v.01"],
+  external: ["M9.5 2.8h3.7v3.7", "M13.2 2.8L7.6 8.4", "M11.6 9.6v2.6a1 1 0 0 1-1 1H3.8a1 1 0 0 1-1-1V5.4a1 1 0 0 1 1-1h2.6"],
+  eye: [
+    "M1.8 8s2.3-4.4 6.2-4.4S14.2 8 14.2 8s-2.3 4.4-6.2 4.4S1.8 8 1.8 8z",
+    ["circle", { cx: "8", cy: "8", r: "1.9" }],
+  ],
+  eyeOff: [
+    "M6.3 3.8A6.4 6.4 0 0 1 8 3.6c3.9 0 6.2 4.4 6.2 4.4a11 11 0 0 1-1.7 2.2",
+    "M4.1 5A10.6 10.6 0 0 0 1.8 8s2.3 4.4 6.2 4.4a6 6 0 0 0 3-.8",
+    "M6.7 6.7a1.9 1.9 0 0 0 2.6 2.6",
+    "M2.4 2.4l11.2 11.2",
+  ],
+  spinner: [["circle", { class: "spinner-track", cx: "8", cy: "8", r: "5.6" }], "M8 2.4a5.6 5.6 0 0 1 5.6 5.6"],
+};
+
+function externalLink(href, text, className) {
+  const link = document.createElement("a");
+  link.href = href;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  if (className) link.className = className;
+  link.textContent = text;
+  return link;
 }
 
 /** Static "get a key" links, built from the contract so the URLs never drift. */
 function paintSetupLinks() {
   const fragment = document.createDocumentFragment();
   PROVIDER_IDS.forEach((id, index) => {
-    if (index > 0) fragment.append(document.createTextNode(" · "));
-    const link = document.createElement("a");
-    link.href = PROVIDERS[id].apiKeysUrl;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    link.textContent = PROVIDERS[id].label;
-    fragment.append(link);
+    if (index > 0) {
+      const separator = index === PROVIDER_IDS.length - 1 ? " or " : ", ";
+      fragment.append(document.createTextNode(separator));
+    }
+    fragment.append(externalLink(PROVIDERS[id].apiKeysUrl, PROVIDERS[id].label));
   });
   elements.setupLinks.replaceChildren(fragment);
 }
 
-/** The first-run card is only useful while nothing is configured. */
+function paintVersion() {
+  const version = globalThis.chrome?.runtime?.getManifest?.()?.version;
+  elements.version.textContent = version ? `Version ${version}` : "";
+}
+
+/** The first-run guide is only useful while nothing is configured. */
 function paintSetupGuide() {
   elements.setupGuide.hidden = configuredProviders(settings).length > 0;
 }
+
+// ------------------------------------------------------------------ provider rows
 
 function createProviderRow(id) {
   const provider = PROVIDERS[id];
@@ -85,61 +216,143 @@ function createProviderRow(id) {
   const card = document.createElement("article");
   card.className = "provider-card";
   card.dataset.providerId = id;
+  card.setAttribute("aria-labelledby", `provider-${id}-name`);
 
+  // Head: monogram, name and state, and the key page link.
   const head = document.createElement("div");
   head.className = "provider-head";
 
-  const heading = document.createElement("h3");
-  heading.textContent = provider.label;
+  const mark = document.createElement("span");
+  mark.className = "provider-mark";
+  mark.setAttribute("aria-hidden", "true");
+  mark.textContent = provider.label.charAt(0);
 
-  const state = document.createElement("span");
+  const identity = document.createElement("div");
+  identity.className = "provider-identity";
+
+  const name = document.createElement("h3");
+  name.className = "provider-name";
+  name.id = `provider-${id}-name`;
+  const nameText = document.createElement("span");
+  nameText.textContent = provider.label;
+  const defaultBadge = document.createElement("span");
+  defaultBadge.className = "default-badge";
+  defaultBadge.hidden = true;
+  const defaultWords = document.createElement("span");
+  defaultWords.className = "visually-hidden";
+  defaultWords.textContent = ", default provider";
+  defaultBadge.append(svgIcon("default-check", ICONS.check), defaultWords);
+  name.append(nameText, defaultBadge);
+
+  const state = document.createElement("p");
   state.className = "provider-state";
+  state.id = `provider-${id}-state`;
+  const preview = document.createElement("span");
+  preview.className = "key-preview";
+  preview.hidden = true;
+  const empty = document.createElement("span");
+  empty.className = "provider-empty";
+  empty.textContent = "No key yet";
+  state.append(preview, empty);
 
-  const keyLink = document.createElement("a");
-  keyLink.href = provider.apiKeysUrl;
-  keyLink.target = "_blank";
-  keyLink.rel = "noopener noreferrer";
-  keyLink.textContent = "Get a key";
+  identity.append(name, state);
 
-  head.append(heading, state, keyLink);
+  const keyLink = externalLink(provider.apiKeysUrl, "Get a key", "btn btn-text provider-link");
+  keyLink.setAttribute("aria-label", `Get a ${provider.label} API key (opens in a new tab)`);
+  keyLink.append(svgIcon("", ICONS.external));
+
+  head.append(mark, identity, keyLink);
+
+  // Body: the key field, its actions and its status line.
+  const body = document.createElement("div");
+  body.className = "provider-body";
 
   const label = document.createElement("label");
   label.className = "field-label";
   label.htmlFor = `provider-${id}-key`;
-  label.textContent = `${provider.label} API key`;
+  const labelName = document.createElement("span");
+  labelName.className = "visually-hidden";
+  labelName.textContent = ` for ${provider.label}`;
+  const labelWords = document.createElement("span");
+  labelWords.textContent = "API key";
+  label.append(labelWords, labelName);
+
+  const entry = document.createElement("div");
+  entry.className = "key-entry";
+
+  const field = document.createElement("div");
+  field.className = "key-field";
 
   const input = document.createElement("input");
   input.id = `provider-${id}-key`;
+  input.className = "input key-input";
   input.type = "password";
   input.autocomplete = "off";
   input.spellcheck = false;
-  input.placeholder = "Paste API key";
-  input.setAttribute("aria-describedby", `provider-${id}-preview provider-${id}-status`);
+  input.autocapitalize = "off";
+  input.setAttribute("autocorrect", "off");
+  for (const [attribute, value] of Object.entries(PASSWORD_MANAGER_OPT_OUT)) {
+    input.setAttribute(attribute, value);
+  }
+  input.setAttribute("aria-describedby", `provider-${id}-state provider-${id}-status`);
 
-  const field = document.createElement("div");
-  field.className = "field";
-  field.append(label, input);
+  const reveal = document.createElement("label");
+  reveal.className = "key-reveal";
+  reveal.title = "Show key";
+  const revealToggle = document.createElement("input");
+  revealToggle.type = "checkbox";
+  revealToggle.className = "key-reveal-toggle";
+  revealToggle.setAttribute("aria-controls", input.id);
+  const revealWords = document.createElement("span");
+  revealWords.className = "visually-hidden";
+  revealWords.textContent = `Show ${provider.label} key`;
+  reveal.append(revealToggle, svgIcon("icon-eye", ICONS.eye), svgIcon("icon-eye-off", ICONS.eyeOff), revealWords);
 
-  const preview = document.createElement("p");
-  preview.className = "key-preview";
-  preview.id = `provider-${id}-preview`;
-  preview.hidden = true;
+  field.append(input, reveal);
 
   const actions = document.createElement("div");
-  actions.className = "provider-actions";
+  actions.className = "key-actions";
 
   const check = document.createElement("button");
   check.type = "button";
-  check.className = "primary";
-  check.textContent = "Check";
-  check.disabled = true;
+  check.className = "btn btn-accent key-check";
+  const checkSpinner = svgIcon("spinner", ICONS.spinner);
+  checkSpinner.setAttribute("hidden", "");
+  const checkWords = document.createElement("span");
+  checkWords.textContent = "Check and save";
+  check.append(checkSpinner, checkWords);
 
   const remove = document.createElement("button");
   remove.type = "button";
+  remove.className = "btn btn-text is-danger key-remove";
   remove.textContent = "Remove";
-  remove.disabled = true;
+  remove.hidden = true;
 
   actions.append(check, remove);
+  entry.append(field, actions);
+
+  // Inline confirmation before a stored key is deleted.
+  const confirm = document.createElement("div");
+  confirm.className = "remove-confirm";
+  confirm.setAttribute("role", "group");
+  confirm.setAttribute("aria-labelledby", `provider-${id}-confirm`);
+  confirm.hidden = true;
+  const confirmText = document.createElement("p");
+  confirmText.className = "remove-confirm-text";
+  confirmText.id = `provider-${id}-confirm`;
+  confirmText.textContent = `Remove the saved ${provider.label} key? Searches with ${provider.label} stop until you add a key again.`;
+  const confirmActions = document.createElement("div");
+  confirmActions.className = "remove-confirm-actions";
+  const confirmRemove = document.createElement("button");
+  confirmRemove.type = "button";
+  confirmRemove.className = "btn btn-text is-danger";
+  confirmRemove.textContent = "Remove key";
+  const confirmCancel = document.createElement("button");
+  confirmCancel.type = "button";
+  confirmCancel.className = "btn btn-text";
+  confirmCancel.textContent = "Cancel";
+  confirmActions.append(confirmCancel, confirmRemove);
+  confirm.append(confirmText, confirmActions);
 
   const status = document.createElement("p");
   status.className = "status";
@@ -147,17 +360,48 @@ function createProviderRow(id) {
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
 
-  card.append(head, field, preview, actions, status);
+  body.append(label, entry, confirm, status);
+  card.append(head, body);
   elements.rows.append(card);
 
-  const row = { id, card, input, preview, check, remove, status, state, busy: false };
+  const row = {
+    id,
+    card,
+    mark,
+    defaultBadge,
+    preview,
+    empty,
+    labelWords,
+    input,
+    reveal,
+    revealToggle,
+    check,
+    checkSpinner,
+    checkWords,
+    remove,
+    confirm,
+    confirmCancel,
+    status,
+    busy: false,
+  };
 
   check.addEventListener("click", () => void handleCheck(row));
-  remove.addEventListener("click", () => void handleRemove(row));
+  remove.addEventListener("click", () => openRemoveConfirm(row));
+  confirmCancel.addEventListener("click", () => closeRemoveConfirm(row, true));
+  confirmRemove.addEventListener("click", () => void handleRemove(row));
+  confirm.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeRemoveConfirm(row, true);
+  });
+  revealToggle.addEventListener("change", () => setRevealed(row, revealToggle.checked));
   input.addEventListener("input", () => {
     input.removeAttribute("aria-invalid");
-    if (!settings || row.busy) return;
-    check.disabled = input.value.trim() === "";
+    if (row.status.classList.contains("is-error")) setStatus(row.status, "", "");
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.isComposing) {
+      event.preventDefault();
+      void handleCheck(row);
+    }
   });
 
   return row;
@@ -166,62 +410,211 @@ function createProviderRow(id) {
 function paintRow(id) {
   const row = rows.get(id);
   const storedKey = settings.keys[id];
-  row.input.value = storedKey ?? "";
-  row.preview.textContent = storedKey ? `Stored key ${keyPreview(storedKey)}` : "";
-  row.preview.hidden = !storedKey;
-  row.state.textContent = storedKey ? "Saved" : "Not configured";
+  const isDefault = settings.defaultProvider === id;
   row.card.dataset.configured = storedKey ? "true" : "false";
-  row.input.removeAttribute("aria-invalid");
-  row.busy = false;
-  row.card.removeAttribute("aria-busy");
-  row.check.disabled = row.input.value.trim() === "";
-  row.remove.disabled = !storedKey;
+  row.mark.classList.toggle("is-active", isDefault);
+  row.defaultBadge.hidden = !isDefault;
+  row.preview.textContent = storedKey ? `API key ${keyPreview(storedKey)}` : "";
+  row.preview.hidden = !storedKey;
+  row.empty.hidden = Boolean(storedKey);
+  row.labelWords.textContent = storedKey ? "Replace key" : "API key";
+  row.input.placeholder = storedKey ? "Paste a new key" : "Paste API key";
+  row.remove.hidden = !storedKey;
+  if (!storedKey) row.confirm.hidden = true;
+  setBusy(row, row.busy);
 }
 
-function paintDefaultProvider() {
-  const select = elements.defaultProvider;
-  const configured = configuredProviders(settings);
-  select.replaceChildren();
-
-  if (configured.length === 0) {
-    const placeholder = document.createElement("option");
-    placeholder.value = "";
-    placeholder.textContent = "Add a key first";
-    placeholder.disabled = true;
-    select.append(placeholder);
-    select.value = "";
-    select.disabled = true;
-    return;
-  }
-
-  for (const id of configured) {
-    const option = document.createElement("option");
-    option.value = id;
-    option.textContent = PROVIDERS[id].label;
-    select.append(option);
-  }
-
-  select.disabled = false;
-  select.value = settings.defaultProvider ?? "";
-}
-
-function paintMinLength() {
-  elements.minLength.value = String(settings.minSelectionLength);
+function setRevealed(row, revealed) {
+  row.revealToggle.checked = revealed;
+  row.input.type = revealed ? "text" : "password";
+  row.reveal.title = revealed ? "Hide key" : "Show key";
 }
 
 function setBusy(row, busy) {
   row.busy = busy;
-  row.check.disabled = busy || row.input.value.trim() === "";
-  row.remove.disabled = busy || !settings.keys[row.id];
-  if (busy) row.card.setAttribute("aria-busy", "true");
-  else row.card.removeAttribute("aria-busy");
+  // aria-disabled, not disabled: a disabled button would drop keyboard focus mid-check.
+  const stored = Boolean(settings?.keys[row.id]);
+  row.check.setAttribute("aria-disabled", String(busy));
+  row.remove.setAttribute("aria-disabled", String(busy || !stored));
+  row.input.readOnly = busy;
+  row.checkSpinner.toggleAttribute("hidden", !busy);
+  if (busy) {
+    // Keep the button's width while its words change.
+    row.check.style.minWidth = `${row.check.getBoundingClientRect().width}px`;
+    row.checkWords.textContent = "Checking…";
+    row.card.setAttribute("aria-busy", "true");
+  } else {
+    row.check.style.minWidth = "";
+    row.checkWords.textContent = "Check and save";
+    row.card.removeAttribute("aria-busy");
+  }
 }
 
+function openRemoveConfirm(row) {
+  if (!settings || row.busy || !settings.keys[row.id]) return;
+  row.confirm.hidden = false;
+  row.confirmCancel.focus();
+}
+
+function closeRemoveConfirm(row, restoreFocus) {
+  row.confirm.hidden = true;
+  if (restoreFocus && !row.remove.hidden) row.remove.focus();
+}
+
+// ------------------------------------------------------------------ default provider
+
+function createDefaultTile(id) {
+  const provider = PROVIDERS[id];
+
+  const tile = document.createElement("label");
+  tile.className = "tile";
+
+  const input = document.createElement("input");
+  input.type = "radio";
+  input.name = "default-provider";
+  input.value = id;
+  input.className = "tile-input";
+  input.disabled = true;
+  input.setAttribute("aria-describedby", `default-${id}-note`);
+
+  const mark = document.createElement("span");
+  mark.className = "provider-mark tile-mark";
+  mark.setAttribute("aria-hidden", "true");
+  mark.textContent = provider.label.charAt(0);
+
+  const name = document.createElement("span");
+  name.className = "tile-name";
+  name.textContent = provider.label;
+
+  const note = document.createElement("span");
+  note.className = "tile-note";
+  note.id = `default-${id}-note`;
+
+  tile.append(input, mark, name, note);
+  elements.defaultProvider.append(tile);
+
+  input.addEventListener("change", () => {
+    if (input.checked) void handleDefaultChange(id);
+  });
+
+  return { tile, input, mark, note };
+}
+
+function paintDefaultProvider() {
+  for (const id of PROVIDER_IDS) {
+    const { tile, input, mark, note } = tiles.get(id);
+    const configured = Boolean(settings.keys[id]);
+    const chosen = settings.defaultProvider === id;
+    input.disabled = !configured;
+    input.checked = chosen;
+    tile.classList.toggle("is-selected", chosen);
+    tile.classList.toggle("is-disabled", !configured);
+    mark.classList.toggle("is-active", chosen);
+    note.textContent = configured ? (chosen ? "Default" : "") : "Add a key first";
+  }
+}
+
+// ------------------------------------------------------------------ minimum length
+
+function paintMinLength() {
+  elements.minLength.value = String(settings.minSelectionLength);
+  elements.minLength.removeAttribute("aria-invalid");
+  paintSteppers();
+}
+
+function paintSteppers() {
+  const value = Number(elements.minLength.value);
+  for (const button of elements.steppers) {
+    const step = Number(button.dataset.step);
+    const atEdge =
+      Number.isFinite(value) &&
+      elements.minLength.value !== "" &&
+      (step < 0 ? value <= MIN_SELECTION_FLOOR : value >= MIN_SELECTION_CEILING);
+    button.setAttribute("aria-disabled", String(!settings || atEdge));
+  }
+}
+
+function handleStep(step) {
+  if (!settings) return;
+  const typed = minLengthOutcome(elements.minLength.value).value;
+  const current = typed ?? settings.minSelectionLength;
+  const next = Math.min(MIN_SELECTION_CEILING, Math.max(MIN_SELECTION_FLOOR, current + step));
+  if (next === current && typed !== null) return;
+  elements.minLength.value = String(next);
+  void handleMinLengthChange();
+}
+
+async function handleMinLengthChange() {
+  if (!settings) return;
+
+  const outcome = minLengthOutcome(elements.minLength.value);
+  if (outcome.value === null) {
+    elements.minLength.setAttribute("aria-invalid", "true");
+    setStatus(elements.minLengthStatus, outcome.message, "error");
+    paintSteppers();
+    return;
+  }
+
+  try {
+    await updateSettings((current) => ({
+      keys: current.keys,
+      defaultProvider: current.defaultProvider,
+      minSelectionLength: outcome.value,
+    }));
+  } catch {
+    setStatus(elements.minLengthStatus, "The selection length could not be saved. Try again.", "error");
+    return;
+  }
+  paintMinLength();
+  setStatus(elements.minLengthStatus, outcome.message, outcome.tone);
+}
+
+// ------------------------------------------------------------------ appearance
+
+function wireTheme() {
+  const theme = globalThis.searchTheme;
+  const paint = (mode) => {
+    for (const input of elements.themeInputs) input.checked = input.value === mode;
+  };
+  paint(theme.get());
+  theme.subscribe(paint);
+  for (const input of elements.themeInputs) {
+    input.addEventListener("change", () => {
+      if (input.checked) theme.set(input.value);
+    });
+  }
+}
+
+// ------------------------------------------------------------------ status lines
+
 function setStatus(node, message, tone) {
-  node.textContent = message;
   node.classList.toggle("is-success", tone === "success");
   node.classList.toggle("is-error", tone === "error");
+  if (!message) {
+    node.replaceChildren();
+    return;
+  }
+  const text = document.createElement("span");
+  text.className = "status-text";
+  text.textContent = message;
+  if (tone === "success") node.replaceChildren(svgIcon("status-icon", ICONS.check), text);
+  else if (tone === "error") node.replaceChildren(svgIcon("status-icon", ICONS.alert), text);
+  else node.replaceChildren(text);
 }
+
+/** The page-level message for changes that have no row of their own. */
+function showSaveStatus(message, tone) {
+  const node = elements.saveStatus;
+  clearTimeout(saveStatusTimer);
+  setStatus(node, message, tone);
+  node.classList.add("is-visible");
+  saveStatusTimer = setTimeout(() => {
+    node.classList.remove("is-visible");
+    saveStatusTimer = setTimeout(() => setStatus(node, "", ""), 400);
+  }, SAVE_STATUS_MS[tone] ?? SAVE_STATUS_MS.success);
+}
+
+// ------------------------------------------------------------------ writes
 
 function updateSettings(update) {
   const task = writeQueue.then(async () => {
@@ -236,14 +629,17 @@ async function handleCheck(row) {
   if (!settings || row.busy) return;
 
   const apiKey = row.input.value.trim();
+  const label = PROVIDERS[row.id].label;
   if (!apiKey) {
     row.input.setAttribute("aria-invalid", "true");
     setStatus(row.status, "Paste an API key first.", "error");
+    row.input.focus();
     return;
   }
 
+  closeRemoveConfirm(row, false);
   setBusy(row, true);
-  setStatus(row.status, "Checking…", "");
+  setStatus(row.status, `Checking the key with ${label}…`, "");
 
   try {
     await providerModule(row.id).checkKey({ apiKey });
@@ -258,7 +654,7 @@ async function handleCheck(row) {
         : sanitizeDetail(error?.message, { max: 400, secrets: [apiKey] });
     setStatus(
       row.status,
-      message || "The check failed. Check your connection and try again.",
+      `${message || "The check failed. Check your connection and try again."} Nothing was saved.`,
       "error",
     );
     return;
@@ -276,15 +672,18 @@ async function handleCheck(row) {
     return;
   }
 
-  paintRow(row.id);
-  paintDefaultProvider();
-  paintSetupGuide();
-  setStatus(row.status, `${PROVIDERS[row.id].label} key works. Saved.`, "success");
+  row.busy = false;
+  row.input.value = "";
+  row.input.removeAttribute("aria-invalid");
+  setRevealed(row, false);
+  paintAll();
+  setStatus(row.status, `${label} key works. Saved.`, "success");
 }
 
 async function handleRemove(row) {
   if (!settings || row.busy || !settings.keys[row.id]) return;
 
+  const previousDefault = settings.defaultProvider;
   setBusy(row, true);
   setStatus(row.status, "", "");
 
@@ -292,11 +691,13 @@ async function handleRemove(row) {
     await updateSettings((current) => {
       const keys = { ...current.keys };
       delete keys[row.id];
-      return {
-        keys,
-        defaultProvider: current.defaultProvider,
-        minSelectionLength: current.minSelectionLength,
-      };
+      // Removing the default's key hands the default to the next provider with a key,
+      // so searches keep working.
+      const defaultProvider =
+        current.defaultProvider === row.id
+          ? (configuredProviders({ keys })[0] ?? null)
+          : current.defaultProvider;
+      return { keys, defaultProvider, minSelectionLength: current.minSelectionLength };
     });
   } catch {
     setBusy(row, false);
@@ -304,48 +705,35 @@ async function handleRemove(row) {
     return;
   }
 
-  paintRow(row.id);
-  paintDefaultProvider();
-  paintSetupGuide();
-  setStatus(row.status, "", "");
-  setStatus(elements.saveStatus, `${PROVIDERS[row.id].label} key removed.`, "success");
+  row.busy = false;
+  row.confirm.hidden = true;
+  paintAll();
+  // The Remove button is gone now; the field is the natural next stop.
+  row.input.focus();
+  const label = PROVIDERS[row.id].label;
+  const handedTo = previousDefault === row.id ? settings.defaultProvider : null;
+  setStatus(
+    row.status,
+    handedTo
+      ? `${label} key removed. ${PROVIDERS[handedTo].label} is now the default provider.`
+      : `${label} key removed.`,
+    "success",
+  );
 }
 
-async function handleDefaultChange() {
+async function handleDefaultChange(id) {
   if (!settings) return;
-
-  const select = elements.defaultProvider;
-  const chosen = select.value || null;
-  select.disabled = true;
 
   try {
     await updateSettings((current) => ({
       keys: current.keys,
-      defaultProvider: chosen,
+      defaultProvider: id,
       minSelectionLength: current.minSelectionLength,
     }));
-    setStatus(elements.saveStatus, "Default provider saved.", "success");
+    showSaveStatus(`Default provider saved: ${PROVIDERS[id].label}.`, "success");
   } catch {
-    setStatus(elements.saveStatus, "The default provider could not be saved. Try again.", "error");
+    showSaveStatus("The default provider could not be saved. Try again.", "error");
   }
 
-  paintDefaultProvider();
-}
-
-async function handleMinLengthChange() {
-  if (!settings) return;
-
-  const requested = elements.minLength.valueAsNumber;
-
-  try {
-    await updateSettings((current) => ({
-      keys: current.keys,
-      defaultProvider: current.defaultProvider,
-      minSelectionLength: requested,
-    }));
-    elements.minLength.value = String(settings.minSelectionLength);
-    setStatus(elements.minLengthStatus, "Saved.", "success");
-  } catch {
-    setStatus(elements.minLengthStatus, "The selection length could not be saved. Try again.", "error");
-  }
+  paintAll();
 }
