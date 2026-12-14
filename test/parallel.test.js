@@ -272,7 +272,7 @@ test("in-stream failures map to the documented errors after flushing prior text"
       name: "error invalid api key",
       event: sseEvent("error", { code: "invalid_api_key", message: "Invalid API key" }),
       kind: "unauthorized",
-      message: "Your Parallel API key was rejected. Check it in Settings.",
+      message: "Parallel didn't accept your API key. Check it in Settings.",
     },
   ];
 
@@ -295,7 +295,7 @@ test("HTTP failures map to the documented kinds and messages", async () => {
       status: 401,
       body: REAL_401_BODY,
       kind: "unauthorized",
-      message: "Your Parallel API key was rejected. Check it in Settings.",
+      message: "Parallel didn't accept your API key. Check it in Settings.",
     },
     {
       status: 402,

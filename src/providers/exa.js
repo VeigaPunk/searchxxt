@@ -22,7 +22,7 @@ const SYSTEM_PROMPT =
   "Answer in clear Markdown. Lead with the direct answer, then add brief supporting detail. " +
   "Use short paragraphs; use headings and lists only when they make the answer easier to scan.";
 const NO_ANSWER_MESSAGE = "Exa didn't return an answer. Try again.";
-const UNAUTHORIZED_MESSAGE = "Your Exa API key was rejected. Check it in Settings.";
+const UNAUTHORIZED_MESSAGE = "Exa didn't accept your API key. Check it in Settings.";
 const OUT_OF_CREDITS_MESSAGE = "Your Exa account is out of credits. Add credits and try again.";
 const RATE_LIMITED_MESSAGE = "Exa is rate-limiting requests. Try again in a moment.";
 const SERVER_MESSAGE = "Exa had a server error. Try again in a moment.";

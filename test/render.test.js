@@ -169,7 +169,7 @@ test("groups consecutive quoted lines into one blockquote", () => {
 });
 
 test("a finished answer drops markers whose sources never arrived", () => {
-  const options = { hideMissingCitations: true };
+  const options = { citations: "drop" };
   const [block] = parseAnswer("Claim [1], missing [3], zero [0].", 1, options);
   assert.deepEqual(block.inline, [
     text("Claim "),
@@ -178,6 +178,56 @@ test("a finished answer drops markers whose sources never arrived", () => {
   ]);
   const [stopped] = parseAnswer("A pilot project [1]. Next [2][3].", 0, options);
   assert.deepEqual(stopped.inline, [text("A pilot project. Next.")]);
+});
+
+test("a marker has one to three digits, so years and long numbers stay text", () => {
+  for (const options of [undefined, { citations: "pending" }, { citations: "drop" }]) {
+    const [block] = parseAnswer("Published in [2024] and [1234].", 2, options);
+    assert.deepEqual(block.inline, [text("Published in [2024] and [1234].")], JSON.stringify(options));
+  }
+});
+
+test("a marker glued to a letter or digit is an index, not a citation", () => {
+  for (const options of [undefined, { citations: "pending" }, { citations: "drop" }]) {
+    const [block] = parseAnswer("See arr[3], x[1] and 2[2].", 3, options);
+    assert.deepEqual(block.inline, [text("See arr[3], x[1] and 2[2].")], JSON.stringify(options));
+  }
+});
+
+test("a grouped marker cites each number", () => {
+  const [block] = parseAnswer("Both [1, 2] agree.", 2);
+  assert.deepEqual(block.inline, [
+    text("Both "),
+    { type: "citation", number: 1 },
+    { type: "citation", number: 2 },
+    text(" agree."),
+  ]);
+  const [partly] = parseAnswer("Both [1, 3] agree.", 2, { citations: "drop" });
+  assert.deepEqual(partly.inline, [text("Both "), { type: "citation", number: 1 }, text(" agree.")]);
+  const [literal] = parseAnswer("Both [1, 3] agree.", 2);
+  assert.deepEqual(literal.inline, [text("Both [1, 3] agree.")]);
+});
+
+test("a dropped marker that opens the text leaves no stray space", () => {
+  const [block] = parseAnswer("[5] Starts the line.", 2, { citations: "drop" });
+  assert.deepEqual(block.inline, [text("Starts the line.")]);
+});
+
+test("a streaming answer draws markers beyond the sources as pending", () => {
+  const [block] = parseAnswer("Fact [1][2].", 1, { citations: "pending" });
+  assert.deepEqual(block.inline, [
+    text("Fact "),
+    { type: "citation", number: 1 },
+    { type: "citation", number: 2, pending: true },
+    text("."),
+  ]);
+  const [none] = parseAnswer("Fact [3] and [0].", 0, { citations: "pending" });
+  assert.deepEqual(none.inline, [text("Fact "), { type: "citation", number: 3, pending: true }, text(" and [0].")]);
+});
+
+test("a marker right after a link label is not a citation", () => {
+  const [block] = parseAnswer("See [docs][1] and ![img][2].", 2);
+  assert.deepEqual(block.inline, [text("See [docs][1] and ![img][2].")]);
 });
 
 test("copies the answer as plain text with its numbered sources", () => {
