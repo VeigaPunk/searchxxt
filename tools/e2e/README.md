@@ -18,9 +18,15 @@ Evidence (screenshots + a results JSON per engine) lands in
 ## Why three Chromium-family commands
 
 `verify.mjs` parameterises the browser, nothing else. All three run the identical
-70-check suite (options page, selection → context-menu state, the menu click that
-opens the side panel, streamed answers with citation pills and sources for Exa /
-Parallel / Brave, the 401 notice, and Stop).
+106-check suite: the options page (key check, default-provider tiles and arrow keys,
+Replace and Escape, Remove with confirmation and the default handed on, no accent
+button until a key is typed), selection → context-menu state, the menu click that opens
+the side panel, streamed answers with citation pills and sources for Exa / Parallel /
+Brave, the 401 notice, Stop, Enter and Shift+Enter, Stop in the send slot, Escape, Copy
+answer, the Appearance choice reaching the panel, links and selection while an answer
+streams, Enter during a run, bracketed numbers (`[2024]`, `arr[3]`, an unknown `[9]`),
+and a context-menu hand-off that keeps a typed draft. Scripted answers come from the
+mock's `script` mode (`exaDelta` / `exaCitations` in `fixtures.mjs`).
 
 Branded **Google Chrome 137+ ignores `--load-extension`**, so it cannot be loaded
 with the flag Chromium and Edge still accept. For Chrome the harness instead opens
@@ -161,7 +167,7 @@ Procedure (all automated by `android.mjs`):
    installs the add-on as a temporary add-on and prints its RDP port. (This target
    does not support `--start-url`.)
 5. Drive the real options page and panel tab over the RDP console
-   (`tools/e2e/android-rdp.mjs`): the options page, the key Check, the default
+   (`tools/e2e/android-rdp.mjs`): the options page, the key check (Check and save), the default
    provider, a streamed answer, Stop, and the Android API surface. Screenshots come
    from `adb exec-out screencap`. Fenix's first-run cards (welcome, the system "default
    browser" dialog, its own default-browser card) are walked with Continue / Cancel /
@@ -176,7 +182,7 @@ Touch sizes: the emulator's virtio touchscreen also declares a stylus, so Gecko 
 sizing is then not in effect, and the harness records the control sizes as a note
 instead of asserting them. A phone without a stylus reports `coarse`.
 
-Last run on the integrated 0.1.1 tree: **23/23 checks passed**.
+Last run on the 0.2.0 tree: **40/40 checks passed** (2026-12-13, fresh AVD).
 
 - The options page renders all three provider cards on Android.
 - A key checked against the stand-in is stored: `Brave Search key works. Saved.`,

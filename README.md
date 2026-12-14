@@ -6,16 +6,17 @@ Search is a Manifest V3 browser extension that answers a question with a streame
 
 ## Features
 
-- Question box docked at the bottom of the side panel: Enter sends, Shift+Enter starts a new line; the toolbar button opens the panel.
+- Question box docked at the bottom of the side panel: Enter sends, Shift+Enter starts a new line, and Enter while an answer is arriving asks the new question; the toolbar button opens the panel.
 - Answers stream into the panel as Markdown.
-- Numbered `[n]` citations in the answer.
-- Source list with favicon, title and domain.
+- Numbered citation pills in the answer; each jumps to its source and highlights it.
+- Source list with favicon (a letter when there is none), title and domain.
+- **Copy answer**, and **Retry** for an answer that was stopped or failed.
 - Context-menu entry `Search “<text>” with <Provider>` for highlighted text.
-- One API key per provider, validated with the provider's cheapest authenticated call before it is stored (**Check**).
+- One API key per provider, validated with the provider's cheapest authenticated call before it is stored (**Check and save**); a saved key is shown masked, with **Replace** and **Remove** (Remove asks first).
 - A single default provider; it is the only provider searched with.
 - Minimum selection length (default 9) below which the context-menu entry stays hidden.
-- **Stop** button that ends the running request.
-- Appearance: System (follows `prefers-color-scheme`), Light or Dark, chosen in Options; a change reaches every open extension page at once.
+- **Stop**, in the send button's place, ends the running request (Escape does too).
+- Appearance: System (follows `prefers-color-scheme`), Light or Dark, chosen in Settings; a change reaches every open extension page at once.
 - The same look as the Search Android app: its colours, its mark, and its typeface, JetBrains Mono NL Nerd Font Mono, bundled with the extension (see [Fonts](#fonts)).
 - Chrome, Edge, Firefox and Firefox for Android builds from one source tree, with per-store submission bundles, a package validator and a dry-run-first publish tool.
 
@@ -74,7 +75,7 @@ Firefox for Android 142 or newer is supported. The same AMO-signed add-on instal
 ## Use
 
 1. Open the extension's options page (Chrome: `chrome://extensions` → **Details** → **Extension options**).
-2. Paste a key for at least one provider and press **Check**. The key is stored only after the provider accepts it.
+2. Paste a key for at least one provider and press **Check and save**. The key is stored only after the provider accepts it.
 3. Choose the default provider. Only providers with a stored key can be chosen.
 4. Type a question in the box at the bottom of the side panel and press Enter, or highlight text on a page and choose `Search “<text>” with <Provider>` from the context menu. The selection becomes the question.
 5. Press **Stop** to end an answer that is still streaming.
@@ -83,7 +84,7 @@ Firefox for Android 142 or newer is supported. The same AMO-signed add-on instal
 
 | Setting | Default | Notes |
 | --- | --- | --- |
-| API keys | none | One per provider. A key is stored only after **Check** accepts it. |
+| API keys | none | One per provider. A key is stored only after **Check and save** accepts it. |
 | Default provider | none | Limited to providers with a stored key; it is the only provider searched with. |
 | Minimum selection length | 9 | Clamped to 1..5000. Shorter selections do not get a context-menu entry. |
 | Appearance | System | System, Light or Dark. A display preference kept in the extension pages' own `localStorage` on this device; it is not part of the settings record and never leaves the browser. |

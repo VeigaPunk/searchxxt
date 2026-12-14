@@ -17,7 +17,7 @@ Search is a browser extension that lets you ask a question, or search text you h
 
 Search stores one settings record in `chrome.storage.local`, a storage area that belongs to the extension in your browser profile:
 
-- **API keys.** One key for each provider you configure: Exa, Parallel or Brave Search. A key is saved only after you press **Check** and the provider accepts it.
+- **API keys.** One key for each provider you configure: Exa, Parallel or Brave Search. A key is saved only after you press **Check and save** and the provider accepts it.
 - **Default provider.** The one provider your questions are sent to.
 - **Minimum selection length.** The shortest highlighted text that offers the context-menu entry. The default is 9 characters.
 
@@ -44,7 +44,7 @@ over HTTPS, directly to that provider:
 
 ### Key checks
 
-When you press **Check** in Options, the extension sends the key being checked to that same provider, using the provider's cheapest authenticated endpoint, to confirm that the key works. No question or page data is included. A key is stored only if that check succeeds.
+When you press **Check and save** in Options, the extension sends the key being checked to that same provider, using the provider's cheapest authenticated endpoint, to confirm that the key works. No question or page data is included. A key is stored only if that check succeeds.
 
 There is no intermediary, no proxy and no server run by this project. The request goes from your browser to the provider. As with any web request, the provider can see your IP address and the request headers needed to serve the request. The provider's own privacy policy governs what it does with the request, including any server logs it keeps.
 

@@ -14,7 +14,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
-import { EXPECTED_ANSWER_REQUEST, EXPECTED_RENDER } from "./fixtures.mjs";
+import { EXPECTED_ANSWER_REQUEST, EXPECTED_RENDER, exaCitations, exaDelta } from "./fixtures.mjs";
 import {
   createCertificates,
   createMockState,
@@ -323,6 +323,33 @@ await numberInput.fill("9");
 await numberInput.dispatchEvent("change");
 await options.waitForTimeout(400);
 check("the default minimum of 9 is restored", (await settingsOf(sw))?.minSelectionLength === 9);
+
+// The accent is for a key that is ready to check: with nothing typed, no accent button shows.
+await options.reload();
+await options.waitForFunction(() => document.querySelectorAll('.provider-card[data-state="saved"]').length === 3);
+check(
+  "no accent button is visible when nothing is typed",
+  (await options.locator(".btn-accent:visible").count()) === 0,
+  `visible accent buttons: ${await options.locator(".btn-accent:visible").count()}`,
+);
+// A saved key is collapsed behind Replace; Escape puts the row back and focus on Replace.
+const exaCard = options.locator('.provider-card[data-provider-id="exa"]');
+await exaCard.locator(".key-replace").click();
+const replacing = await exaCard.evaluate((card) => ({
+  state: card.dataset.state,
+  fieldVisible: Boolean(card.querySelector(".key-input")?.checkVisibility()),
+  focused: document.activeElement === card.querySelector(".key-input"),
+}));
+check("Replace opens the key field and focuses it", replacing.state === "replacing" && replacing.fieldVisible && replacing.focused, JSON.stringify(replacing));
+await options.keyboard.type("half-typed");
+await options.keyboard.press("Escape");
+const restored = await exaCard.evaluate((card) => ({
+  state: card.dataset.state,
+  fieldVisible: Boolean(card.querySelector(".key-input")?.checkVisibility()),
+  focusOnReplace: document.activeElement === card.querySelector(".key-replace"),
+}));
+check("Escape restores the saved row and returns focus to Replace", restored.state === "saved" && !restored.fieldVisible && restored.focusOnReplace, JSON.stringify(restored));
+check("cancelling a replacement keeps the saved key", (await settingsOf(sw))?.keys?.exa === "exa-live-key-1234");
 await options.screenshot({ path: path.join(EVIDENCE, "01-options.png"), fullPage: true });
 console.log("    screenshot: 01-options.png");
 
@@ -560,7 +587,11 @@ await panel.locator("#query").fill("why is the sky blue");
 await panel.locator("#ask").click();
 await panel.waitForTimeout(1200);
 const errorText = ((await panel.locator("#error-message").textContent()) ?? "").replace(/\s+/g, " ");
-check("a 401 shows the provider's rejection notice", errorText.includes("rejected"), errorText.slice(0, 160));
+check(
+  "a 401 says the provider did not accept the key and points to Settings",
+  /didn.t accept your API key/.test(errorText) && errorText.includes("Settings"),
+  errorText.slice(0, 160),
+);
 check("the rejection notice offers the settings page", await panel.locator("#error-settings").isVisible());
 await panel.screenshot({ path: path.join(EVIDENCE, "03-panel-error-401.png"), fullPage: true });
 console.log("    screenshot: 03-panel-error-401.png");
@@ -673,6 +704,108 @@ await reopened.close();
 await options.locator('#theme-choice input[name=theme][value="system"]').check();
 await options.waitForTimeout(400);
 check("choosing System returns the panel to the system setting", (await themeOf(panel)).attribute === "system");
+
+// ---------------------------------------------------------------- behaviour the review fixed
+console.log("\n== Phase 7: streaming usability, markers, Enter during a run, hand-off draft ==");
+await panel.bringToFront();
+const SOURCES = [
+  { url: "https://www.eia.gov/todayinenergy/detail.php?id=1", title: "EIA: battery storage buildout", author: "EIA" },
+  { url: "https://www.reuters.com/business/energy/storage-2026/", title: "Storage becomes the default peaker", author: "Reuters" },
+];
+
+// While an answer streams, its links take clicks and its text can be selected, and both
+// survive the next piece of the stream.
+mockState.answerMode = "script";
+mockState.script = {
+  hold: true,
+  chunks: [exaDelta("Read [the EIA report](https://www.eia.gov/report) before anything else. Storage additions doubled this year and kept climbing.\n\n")],
+};
+await query.fill("stream and hold");
+await query.press("Enter");
+await panel.waitForFunction(() => document.querySelector('#answer a[href="https://www.eia.gov/report"]'), null, { timeout: 10000 }).catch(() => {});
+const streamLink = panel.locator('#answer a[href="https://www.eia.gov/report"]');
+const linkClickable = await streamLink.click({ trial: true, timeout: 3000 }).then(() => true, (error) => error.message.split("\n")[0]);
+check("while streaming, a link in the answer takes clicks", linkClickable === true, String(linkClickable));
+// A triple click selects the paragraph, the way a reader grabs a whole passage.
+await panel.waitForFunction(() => (document.querySelector("#answer")?.textContent ?? "").includes("kept climbing"), null, { timeout: 5000 }).catch(() => {});
+const paragraph = panel.locator("#answer p", { hasText: "Storage additions" }).first();
+await paragraph.scrollIntoViewIfNeeded();
+await paragraph.click({ clickCount: 3, position: { x: 4, y: 4 } });
+const selectedEarly = await panel.evaluate(() => window.getSelection()?.toString() ?? "");
+mockState.held?.write(exaDelta("More text arrives while the reader holds a selection."));
+await panel.waitForFunction(() => (document.querySelector("#answer")?.textContent ?? "").includes("More text arrives"), null, { timeout: 5000 }).catch(() => {});
+const selectedLater = await panel.evaluate(() => window.getSelection()?.toString() ?? "");
+check("while streaming, answer text can be selected", selectedEarly.includes("Storage additions"), JSON.stringify(selectedEarly.slice(0, 80)));
+// A triple-click selection ends at the start of the next block, so its trailing whitespace
+// may change when a block arrives; the selected passage itself must stay selected.
+check(
+  "a selection survives the next piece of the stream",
+  selectedLater.includes("Storage additions") && selectedLater.trim().startsWith(selectedEarly.trim()),
+  `${JSON.stringify(selectedEarly.slice(-30))} -> ${JSON.stringify(selectedLater.slice(-30))}`,
+);
+check("the link is still clickable after more text arrives", await streamLink.click({ trial: true, timeout: 3000 }).then(() => true, () => false));
+const streamingStill = await panel.locator("#stop").isVisible();
+check("those checks ran while the answer was still streaming", streamingStill);
+
+// Enter during a run asks the new question.
+await query.fill("the second question");
+await query.press("Enter");
+await panel.waitForFunction(() => document.querySelector("#question")?.textContent === "the second question", null, { timeout: 5000 }).catch(() => {});
+check("Enter during a run asks the new question", (await askedQuestion()) === "the second question", await askedQuestion());
+check(
+  "the new question went to the provider",
+  requests.some((entry) => JSON.stringify(entry.body ?? {}).includes("the second question")),
+);
+mockState.held?.end();
+await panel.waitForFunction(() => document.querySelector("#stop")?.hidden === true, null, { timeout: 10000 }).catch(() => {});
+
+// Bracketed numbers: a cited number is a pill (spaced or glued), a year or an index with no
+// source stays as written, and a marker for a source that does not exist disappears.
+mockState.script = {
+  hold: false,
+  chunks: [
+    exaDelta("In [2024] storage doubled [1]. Batteries got cheaper[2]. The array index arr[3] is unchanged. Unknown marker [9] goes."),
+    exaCitations(SOURCES),
+  ],
+};
+await query.fill("bracketed numbers");
+await query.press("Enter");
+await panel.waitForFunction(() => document.querySelector("#stop")?.hidden === true && (document.querySelector("#answer")?.textContent ?? "").includes("Unknown marker"), null, { timeout: 10000 }).catch(() => {});
+const markers = await panel.evaluate(() => {
+  const answer = document.querySelector("#answer");
+  const visible = answer?.innerText ?? "";
+  return {
+    visible,
+    pills: [...(answer?.querySelectorAll(".citation") ?? [])].map((pill) => pill.textContent.replace(/\D/g, "")),
+  };
+});
+check("a year in brackets survives a finished answer", markers.visible.includes("[2024]"), markers.visible.slice(0, 160));
+check("an index like arr[3] with no source survives", markers.visible.includes("arr[3]"), markers.visible.slice(0, 160));
+check("a marker for a source that does not exist disappears", !markers.visible.includes("[9]") && markers.visible.includes("Unknown marker goes"), markers.visible.slice(-80));
+check("cited numbers become pills, spaced or glued to a word", markers.pills.join(",") === "1,2", `pills=${markers.pills.join(",")}`);
+await panel.screenshot({ path: path.join(EVIDENCE, "06-panel-markers.png"), fullPage: true });
+
+// A context-menu hand-off asks its question but leaves a draft the reader was typing.
+mockState.answerMode = "stream";
+await query.fill("my unsent draft");
+await options.evaluate(async () => {
+  const module = await import("./lib/menu-click.js");
+  const stored = await chrome.storage.local.get("search.settings");
+  const api = {
+    runtime: { lastError: undefined, openOptionsPage: () => chrome.runtime.openOptionsPage() },
+    contextMenus: { update: (id, properties, callback) => chrome.contextMenus.update(id, properties, callback) },
+    sidePanel: { open: () => Promise.resolve() },
+    storage: { session: { set: (items) => chrome.storage.session.set(items) } },
+  };
+  return module.runMenuClick(
+    { menuItemId: "search-selection", selectionText: "highlighted on the page" },
+    { windowId: 1 },
+    { settings: stored["search.settings"], chrome: api, log: () => {} },
+  );
+});
+await panel.waitForFunction(() => document.querySelector("#question")?.textContent === "highlighted on the page", null, { timeout: 8000 }).catch(() => {});
+check("a context-menu hand-off asks the highlighted text", (await askedQuestion()) === "highlighted on the page", await askedQuestion());
+check("a typed draft survives the hand-off", (await query.inputValue()) === "my unsent draft", JSON.stringify(await query.inputValue()));
 console.log("    screenshot: 05-panel-dark.png");
 
 // ---------------------------------------------------------------- summary

@@ -247,11 +247,18 @@ try {
   });
   await settle(options);
   await options.bringToFront();
-  // Light: the top of the page, providers first, exactly as it opens.
+  // Light: the top of the page, providers first, as it opens; started just far enough down
+  // that the default-provider tiles fit whole, never above the masthead's own margin.
+  const lightTop = await options.evaluate((frameHeight) => {
+    const masthead = document.querySelector(".masthead").getBoundingClientRect().top + window.scrollY;
+    const tiles = document.querySelector("#default-provider").getBoundingClientRect().bottom + window.scrollY;
+    return Math.max(0, Math.min(Math.floor(masthead - 24), Math.ceil(tiles + 32 - frameHeight)));
+  }, OPTIONS_FRAME.height);
   await options.screenshot({
     path: RAW_OPTIONS_LIGHT,
     scale: "css",
-    clip: { x: 0, y: 0, width: OPTIONS_FRAME.width, height: OPTIONS_FRAME.height },
+    fullPage: true,
+    clip: { x: 0, y: lightTop, width: OPTIONS_FRAME.width, height: OPTIONS_FRAME.height },
   });
   assertPng(RAW_OPTIONS_LIGHT, OPTIONS_FRAME.width, OPTIONS_FRAME.height);
   console.log("captured options, light");

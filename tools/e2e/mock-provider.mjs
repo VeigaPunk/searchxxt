@@ -172,6 +172,21 @@ export function handleProviderRequest(request, response, { requests, bodies, sta
       // Leaves the request pending, which is what the Stop button is for.
       return;
     }
+    if (state.answerMode === "script") {
+      // A scripted answer: `state.script.chunks` (raw SSE text) are written at once; with
+      // `hold` the stream stays open in `state.held`, so a test can write more and end it.
+      response.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" });
+      for (const chunk of state.script?.chunks ?? []) response.write(chunk);
+      if (state.script?.hold) {
+        state.held = response;
+        response.on("close", () => {
+          if (state.held === response) state.held = null;
+        });
+      } else {
+        response.end();
+      }
+      return;
+    }
     response.writeHead(200, {
       "content-type": "text/event-stream; charset=utf-8",
       "cache-control": "no-store",
