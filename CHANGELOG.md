@@ -15,6 +15,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - The JetBrains Mono NL Nerd Font Mono typeface is bundled with the extension under the SIL Open Font License 1.1; its licence ships in `src/fonts/OFL.txt`. No font is loaded from the network.
 - `npm run icons` renders every icon and the Edge logo from one source, `store/brand/mark.svg`, and `npm test` fails when a committed icon drifts from it.
 - The package validator refuses a package whose fonts ship without `OFL.txt`, whose stylesheets point at a font or file that is not packaged, whose pages or modules load a script, stylesheet or module that is not packaged, or that loads any of these from the network.
+- The package validator also refuses colour literals (hex, `rgb()`, `hsl()`, named colours) and any typeface other than `var(--font)` in page stylesheets; only `src/ui/base.css` defines colours and the font.
 
 ### Changed
 

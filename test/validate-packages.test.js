@@ -245,6 +245,44 @@ test("refuses remote stylesheets, scripts and fonts", () => {
   assert.equal(result.errors.filter((error) => error.includes("loads a remote")).length, 3, result.errors.join("\n"));
 });
 
+test("refuses colour literals and other typefaces in page stylesheets", () => {
+  const files = filesFor(chromeManifest());
+  files["src/options.css"] = Buffer.from(
+    [
+      "/* #fff in a comment is fine, so is red */",
+      ".page { color: var(--text); background: var(--bg); }",
+      ".a { color: #1f40ed; }",
+      ".b { border: 1px solid rgb(0 0 0 / 0.1); }",
+      ".c { box-shadow: 0 0 0 1px hsl(220 50% 50%); }",
+      ".d { outline-color: White; }",
+      ".e { font-family: system-ui, sans-serif; }",
+      ".f { font: 500 12px/1 Arial; }",
+      '.g::before { content: "black"; }',
+      "@media (forced-colors: active) { .h { border: 1px solid CanvasText; color: currentColor; background: transparent; } }",
+      ".i { font-family: var(--font); font: inherit; color: var(--green-ish, var(--accent)); }",
+      "#add, .k:hover { color: var(--text); }",
+    ].join("\n"),
+  );
+  const result = validate(files);
+  const tokenErrors = result.errors.filter((error) => error.startsWith("chrome: src/options.css:"));
+  assert.deepEqual(
+    tokenErrors.map((error) => error.split(" ")[1]),
+    ["src/options.css:3", "src/options.css:4", "src/options.css:5", "src/options.css:6", "src/options.css:7", "src/options.css:8"],
+    tokenErrors.join("\n"),
+  );
+  assert.ok(tokenErrors.some((error) => error.includes('"#1f40ed"')));
+  assert.ok(tokenErrors.some((error) => error.includes("use var(--font)")));
+});
+
+test("the token source itself may define colours and the typeface", () => {
+  const files = filesFor(chromeManifest());
+  files["src/ui/base.css"] = Buffer.from(
+    ':root { --accent: #1f40ed; --font: "Mono", monospace; }\nbody { font-family: var(--font); }\n',
+  );
+  const result = validate(files);
+  assert.ok(!result.errors.some((error) => error.includes("colour literal") || error.includes("font-family")), result.errors.join("\n"));
+});
+
 test("refuses references that climb out of the package", () => {
   const files = filesFor(chromeManifest());
   files["src/ui/base.css"] = Buffer.from('@import "../../../secret.css";\n');

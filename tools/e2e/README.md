@@ -101,10 +101,36 @@ export PATH="$HOME/.local/share/fnm/aliases/default/bin:$PATH"
 node tools/e2e/android.mjs
 ```
 
-Defaults: device `emulator-5592`, AVD `searchxxt_verify`, evidence
-`/fast/scratch/searchxxt-store/verify/android/evidence/`. `emulator-5590` and
-`emulator-5600` belong to other tasks and are refused unless
-`ALLOW_FOREIGN_DEVICE=1`.
+Defaults: device `emulator-5592`, AVD `searchxxt_verify` in `$SCRATCH/avd`, evidence
+`$SCRATCH/evidence/` (`SCRATCH` defaults to `/fast/scratch/searchxxt-store/verify/android`).
+`emulator-5590` and `emulator-5600` belong to other tasks and are refused unless
+`ALLOW_FOREIGN_DEVICE=1`. When the device is not running, the harness boots the AVD itself.
+
+Creating the AVD (once; it lives in scratch, not in `~/.android`). The SDK needs
+`emulator`, `platform-tools`, `cmdline-tools;latest` and
+`system-images;android-36;google_apis;x86_64`:
+
+```
+A=/fast/scratch/searchxxt-polish/pipeline/android   # or any scratch directory
+mkdir -p $A/avd $A/emuhome
+export ANDROID_AVD_HOME=$A/avd ANDROID_EMULATOR_HOME=$A/emuhome ANDROID_SDK_ROOT=$HOME/Android/Sdk
+echo no | $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/avdmanager create avd -n searchxxt_verify \
+  -k "system-images;android-36;google_apis;x86_64" -p $A/avd/searchxxt_verify.avd
+sed -i -e 's/^hw.lcd.width=.*/hw.lcd.width=540/' -e 's/^hw.lcd.height=.*/hw.lcd.height=960/' \
+  -e 's/^hw.lcd.density=.*/hw.lcd.density=240/' -e 's/^hw.keyboard=.*/hw.keyboard=no/' \
+  $A/avd/searchxxt_verify.avd/config.ini
+```
+
+`hw.keyboard=no` keeps the on-screen keyboard, which the composer check needs; 540 px at
+240 dpi is a 360 CSS px tab. Run:
+
+```
+SCRATCH=$A ANDROID_AVD_HOME=$A/avd ANDROID_EMULATOR_HOME=$A/emuhome ANDROID_SDK_ROOT=$HOME/Android/Sdk \
+  FIREFOX_APK=<cached fenix-162.0 apk, optional> TMPDIR=$A/tmp node tools/e2e/android.mjs
+```
+
+Stop the emulator with `adb -s emulator-5592 emu kill`; delete the AVD with
+`ANDROID_AVD_HOME=$A/avd avdmanager delete avd -n searchxxt_verify` (or remove `$A/avd`).
 
 Environment used (2026-12-12):
 
@@ -119,7 +145,10 @@ Environment used (2026-12-12):
 
 Procedure (all automated by `android.mjs`):
 
-1. `adb root`; confirm Android 16 / x86_64. Install the APK if absent.
+1. `adb root` (only when adbd is not root yet; it restarts adbd); confirm Android 16 /
+   x86_64. Install the APK if absent; a fresh install is launched once so Fenix creates
+   its profile, and Fenix's own "Remote debugging via USB" preference
+   (`pref_key_remote_debugging` in `fenix_preferences.xml`) is switched on for web-ext.
 2. Build the Android target from `tools/browser-targets.mjs`:
    `manifestFor("firefox-android")` (no `sidebar_action`, event page,
    `gecko_android.strict_min_version=142.0`).
@@ -134,7 +163,18 @@ Procedure (all automated by `android.mjs`):
 5. Drive the real options page and panel tab over the RDP console
    (`tools/e2e/android-rdp.mjs`): the options page, the key Check, the default
    provider, a streamed answer, Stop, and the Android API surface. Screenshots come
-   from `adb exec-out screencap`.
+   from `adb exec-out screencap`. Fenix's first-run cards (welcome, the system "default
+   browser" dialog, its own default-browser card) are walked with Continue / Cancel /
+   Not now, each keyed to the screen's heading.
+6. On both pages: a phone-width viewport, no horizontal overflow, the bundled font
+   loaded and used, and control sizes under a coarse pointer. A real tap on the question
+   box must open the on-screen keyboard with the composer still inside the visible
+   viewport.
+
+Touch sizes: the emulator's virtio touchscreen also declares a stylus, so Gecko reports
+`pointer: fine` (and no `any-pointer: coarse`). The pages' 44 px `(pointer: coarse)`
+sizing is then not in effect, and the harness records the control sizes as a note
+instead of asserting them. A phone without a stylus reports `coarse`.
 
 Last run on the integrated 0.1.1 tree: **23/23 checks passed**.
 
