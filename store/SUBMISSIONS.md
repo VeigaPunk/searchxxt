@@ -10,6 +10,8 @@ Version 0.2.0 · submitted 2026-12-13 (the Edge and AMO dashboards, which use UT
 
 No version has been published on any store yet: 0.1.0 and 0.1.1 were each replaced while still in review.
 
+On 2026-12-14 the same 0.2.0 packages were uploaded a second time at the owner's request. Edge took the upload, and its review started again from that date. AMO refused it, because the version number already exists there. The Chrome Web Store was not touched: its dashboard cannot be driven by the browser bridge used for this pass, and the 0.2.0 submission of 2026-12-13 stands.
+
 Packages sent (from `main` at `ddb05ca`):
 
 | Package | Bytes | SHA-256 |
@@ -36,6 +38,7 @@ Packages sent (from `main` at `ddb05ca`):
 - Privacy: sidePanel justification updated; the single host-permission field holds the three host justifications joined; single purpose, the other justifications, remote code = No, Authentication information and Website content declared, all three certifications and the privacy policy URL unchanged.
 - Notes for certification: 1,548 characters, opening with the 0.2.0 redesign (permissions and API hosts unchanged; the key button now reads "Check and save").
 - Published for certification. Partner Center: "Microsoft is reviewing your submission currently. Expect to hear back from us in 7 business days."
+- Second upload, 2026-12-14: the in-review 0.2.0 submission was cancelled, the same `edge.zip` replaced the draft's package (status Complete, same warning), the listing, properties and privacy answers were left as they were, and the submission was published again with the same notes for certification. Partner Center shows Version 0.2.0 "In review" again; the review period counts from this date.
 
 ## Firefox AMO
 
@@ -46,3 +49,4 @@ Packages sent (from `main` at `ddb05ca`):
 - Source code submission answered No: the package ships readable, unbundled ES modules.
 - Listing: summary (185 characters) and description (2,826 characters) replaced; icon replaced; the three old screenshots deleted and three new ones uploaded with captions (`480694` options light, `480695` side panel, `480696` options dark). Search Tools, MIT license, privacy policy URL, homepage and support URLs unchanged.
 - Tags: AMO accepts only tags from its own list, and of the listing's tags only `search` is on it; the tags are now `search`.
+- Second upload, 2026-12-14: AMO validated the same `firefox.zip` and then refused it with "Version 0.2.0 already exists." Nothing was submitted, and the 0.2.0 version of 2026-12-13 is still "Awaiting Review". A further upload needs a higher version number.

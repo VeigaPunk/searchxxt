@@ -30,7 +30,7 @@ _Pending review, not live._ Version 0.2.0 was submitted on 2026-12-13 and replac
 
 ### Microsoft Edge Add-ons
 
-_In review, not live._ Version 0.2.0 was submitted on 2026-12-13 and replaced the 0.1.1 submission under review. The listing URL will be <https://microsoftedge.microsoft.com/addons/detail/ecnoepcojiaihpanbmmhldiheondkbgk>, and it only works once Microsoft publishes it.
+_In review, not live._ Version 0.2.0 was submitted on 2026-12-13, replacing the 0.1.1 submission under review, and submitted again on 2026-12-14, which restarted its review. The listing URL will be <https://microsoftedge.microsoft.com/addons/detail/ecnoepcojiaihpanbmmhldiheondkbgk>, and it only works once Microsoft publishes it.
 
 ### Firefox Add-ons
 
