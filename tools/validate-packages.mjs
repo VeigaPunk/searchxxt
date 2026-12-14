@@ -137,6 +137,70 @@ export function packageReferences(entries) {
   return refs;
 }
 
+/** The one stylesheet allowed to define colours and the typeface; every other one uses its tokens. */
+export const TOKEN_SOURCE = "src/ui/base.css";
+
+// CSS named colours (CSS Color 4). System colours (Canvas, CanvasText, Highlight, …) stay
+// allowed: forced-colors rules need them. transparent and currentColor are not literals.
+const NAMED_COLORS = new Set(
+  `aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown
+  burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan
+  darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid
+  darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet
+  deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro
+  ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki
+  lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow
+  lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray
+  lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine
+  mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen
+  mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace
+  olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred
+  papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue
+  saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey
+  snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow
+  yellowgreen`.split(/\s+/),
+);
+
+/**
+ * Page stylesheets (every packaged .css except TOKEN_SOURCE) may not carry colour literals
+ * (hex, rgb()/rgba(), hsl()/hsla(), hwb(), lab(), lch(), oklab(), oklch(), color(), named
+ * colours) or a typeface other than `var(--font)`: colours and type come from the tokens.
+ * Lines are reported 1-based.
+ */
+export function checkStylesheetTokens(entries, target) {
+  const errors = [];
+  for (const [name, data] of entries) {
+    if (!name.endsWith(".css") || name === TOKEN_SOURCE) continue;
+    // Blank out comments and strings but keep offsets, so line numbers stay true.
+    const css = data
+      .toString("utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "))
+      .replace(/(["'])(?:\\.|(?!\1)[^\\\n])*\1/g, (string) => string.replace(/[^\n]/g, " "));
+    const lineAt = (offset) => css.slice(0, offset).split("\n").length;
+    for (const match of css.matchAll(/([-\w]+)\s*:([^;{}]*)(?=[;}])/g)) {
+      const property = match[1].toLowerCase();
+      const value = match[2];
+      const where = `${target}: ${name}:${lineAt(match.index)}`;
+      const literal =
+        /#[0-9a-f]{3,8}\b/i.exec(value)?.[0] ??
+        /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/i.exec(value)?.[0] ??
+        value
+          .replace(/url\([^)]*\)/gi, " ")
+          .replace(/--[-\w]+/g, " ")
+          .match(/[a-z][-a-z]*/gi)
+          ?.find((word) => NAMED_COLORS.has(word.toLowerCase()));
+      if (literal) errors.push(`${where} uses the colour literal "${literal}" in ${property}; use a colour token`);
+      if (property === "font-family" && !/^\s*(var\(--font\)|inherit)\s*(!important)?\s*$/.test(value)) {
+        errors.push(`${where} sets font-family to "${value.trim()}"; use var(--font)`);
+      }
+      if (property === "font" && !/var\(--font\)|^\s*inherit\s*$/.test(value)) {
+        errors.push(`${where} sets a font shorthand without var(--font)`);
+      }
+    }
+  }
+  return errors;
+}
+
 /** Errors for package references that point outside the package, at nothing, or off the device. */
 export function checkReferences(entries, target) {
   const errors = [];
@@ -290,6 +354,7 @@ export function validatePackageBytes({ target, buffer, packageVersion: version, 
   }
   errors.push(...checkFontLicenses(zip.entries, target));
   errors.push(...checkReferences(zip.entries, target));
+  errors.push(...checkStylesheetTokens(zip.entries, target));
   for (const icon of declaredIcons(manifest)) {
     if (!names.has(icon.path)) {
       fail(errors, `${target}: ${icon.label} points at a missing file: ${icon.path}`);
