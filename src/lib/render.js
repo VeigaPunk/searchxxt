@@ -12,25 +12,35 @@ const BULLET = /^\s*[-*+]\s+(.*)$/;
 const ORDERED = /^\s*\d+\.\s+(.*)$/;
 const QUOTE = /^\s{0,3}>\s?(.*)$/;
 const DIVIDER_CELL = /^:?-{3,}:?$/;
-const CITATION = /\[(\d+)\]/y;
+// The app's marker (Citations.kt): one to three digits, optionally grouped as `[1, 2]`.
+const CITATION = /\[\s*(\d{1,3}(?:\s*,\s*\d{1,3})*)\s*\]/y;
 const WORD_CHAR = /[A-Za-z0-9_]/;
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 
 /**
  * Parses the answer markdown subset into block objects.
- * Citations are only recognised up to [sourceCount], the app's rule. A finished answer
- * passes `hideMissingCitations`: a marker whose source never arrived is dropped instead of
- * staying as literal text, as the app does; a streaming answer keeps it verbatim.
+ *
+ * A citation marker is `[n]` or `[n, m]` with one to three digits per number, not glued to
+ * a letter or digit (`arr[3]` is text) and not a link label. What happens to a marker
+ * depends on `options.citations`:
+ * - "text" (default): numbers within 1..sourceCount become citations; any other marker
+ *   stays literal text.
+ * - "pending" (a streaming answer): numbers within range become citations, numbers beyond
+ *   it become `pending` citations, drawn in place until their sources arrive.
+ * - "drop" (a finished answer, the app's rule): numbers beyond the range are removed, with
+ *   the space in front of them; a removed marker that opens the text takes the space after it.
  *
  * @param {string} markdown
  * @param {number} sourceCount
- * @param {{ hideMissingCitations?: boolean }} [options]
+ * @param {{ citations?: "text" | "pending" | "drop" }} [options]
  * @returns {Array<object>}
  */
 export function parseAnswer(markdown, sourceCount, options) {
   const text = String(markdown ?? "").replace(/\r\n?/g, "\n");
+  const mode = options?.citations;
   const cite = {
     max: Number.isFinite(sourceCount) && sourceCount > 0 ? Math.floor(sourceCount) : 0,
-    hideMissing: Boolean(options?.hideMissingCitations),
+    mode: mode === "pending" || mode === "drop" ? mode : "text",
   };
   const lines = text.split("\n");
   const blocks = [];
@@ -132,23 +142,38 @@ export function parseAnswer(markdown, sourceCount, options) {
   return blocks;
 }
 
+/** The keys of the blocks each container shows, so a re-render touches only what changed. */
+const shownBlocks = new WeakMap();
+
 /**
- * Builds [container]'s children from [markdown]. Clears the container first.
- * Every link opens in a new tab without a referrer.
+ * Builds [container]'s children from [markdown]. Blocks that did not change since the last
+ * call on this container stay in place, so a streaming answer only replaces its growing
+ * tail: links stay clickable, text stays selectable and focus stays put. Every link opens
+ * in a new tab without a referrer.
  *
  * @param {Element} container
  * @param {string} markdown
  * @param {Array<object>} sources only the count matters here; they feed the citation range
- * @param {{ onCitation?: (number: number) => void, hideMissingCitations?: boolean }} [options]
+ * @param {{ onCitation?: (number: number) => void, citations?: "text" | "pending" | "drop" }} [options]
  */
 export function renderAnswer(container, markdown, sources, options) {
   const settings = options ?? {};
   const doc = container.ownerDocument;
   const sourceCount = Array.isArray(sources) ? sources.length : 0;
   const blocks = parseAnswer(markdown, sourceCount, settings);
+  const keys = blocks.map((block) => JSON.stringify(block));
+  const previous = shownBlocks.get(container);
+  let kept = 0;
+  if (previous && previous.length === container.childNodes.length) {
+    while (kept < keys.length && kept < previous.length && keys[kept] === previous[kept]) kept += 1;
+  }
+  while (container.childNodes.length > kept) container.lastChild.remove();
   const fragment = doc.createDocumentFragment();
-  for (const block of blocks) fragment.append(buildBlock(doc, block, settings));
-  container.replaceChildren(fragment);
+  for (let index = kept; index < blocks.length; index += 1) {
+    fragment.append(buildBlock(doc, blocks[index], settings));
+  }
+  container.append(fragment);
+  shownBlocks.set(container, keys);
 }
 
 /**
@@ -161,7 +186,7 @@ export function renderAnswer(container, markdown, sources, options) {
  */
 export function answerPlainText(markdown, sources) {
   const list = Array.isArray(sources) ? sources : [];
-  const blocks = parseAnswer(markdown, list.length, { hideMissingCitations: true });
+  const blocks = parseAnswer(markdown, list.length, { citations: "drop" });
   const parts = blocks.map((block) => {
     if (block.type === "heading" || block.type === "paragraph") return inlineText(block.inline);
     if (block.type === "quote") return `> ${inlineText(block.inline)}`;
@@ -238,6 +263,7 @@ function parseInline(text, cite) {
   const nodes = [];
   let plain = "";
   let index = 0;
+  let lastMarkerEnd = -1;
 
   const flushText = () => {
     if (!plain) return;
@@ -308,24 +334,25 @@ function parseInline(text, cite) {
         index = link.end;
         continue;
       }
-      if (cite.max > 0 || cite.hideMissing) {
-        CITATION.lastIndex = index;
-        const citation = CITATION.exec(text);
-        if (citation) {
-          const number = Number(citation[1]);
-          if (number >= 1 && number <= cite.max) {
-            flushText();
-            nodes.push({ type: "citation", number });
-            index += citation[0].length;
-            continue;
+      const marker = readCitation(text, index, cite, lastMarkerEnd);
+      if (marker) {
+        lastMarkerEnd = marker.end;
+        if (marker.numbers.length > 0) {
+          flushText();
+          for (const number of marker.numbers) {
+            nodes.push(number <= cite.max ? { type: "citation", number } : { type: "citation", number, pending: true });
           }
-          if (number >= 1 && cite.hideMissing) {
-            // Drop the marker and the space that led up to it.
-            plain = plain.replace(/[ \t]+$/, "");
-            index += citation[0].length;
+        } else {
+          // Every number was dropped: the marker goes, with the space that led up to it.
+          plain = plain.replace(/[ \t]+$/, "");
+          if (!plain && nodes.length === 0) {
+            index = marker.end;
+            while (text[index] === " " || text[index] === "\t") index += 1;
             continue;
           }
         }
+        index = marker.end;
+        continue;
       }
       plain += char;
       index += 1;
@@ -338,6 +365,29 @@ function parseInline(text, cite) {
 
   flushText();
   return nodes;
+}
+
+/**
+ * The citation marker starting at [start], or null when the bracket is not one. `numbers`
+ * holds the numbers to draw; it is empty when every number was dropped.
+ */
+function readCitation(text, start, cite, lastMarkerEnd) {
+  const previous = start > 0 ? text[start - 1] : "";
+  if (previous && LETTER_OR_DIGIT.test(previous)) return null;
+  // `]` before a marker is a link label (`[text][1]`) unless it closed a marker itself.
+  if (previous === "]" && lastMarkerEnd !== start) return null;
+  if (previous === "!") return null;
+  CITATION.lastIndex = start;
+  const match = CITATION.exec(text);
+  if (!match) return null;
+  const end = start + match[0].length;
+  if (text[end] === "(") return null;
+  const numbers = match[1].split(",").map((part) => Number(part.trim()));
+  if (numbers.some((number) => number < 1)) return null;
+  const inRange = numbers.every((number) => number <= cite.max);
+  if (cite.mode === "text") return inRange ? { numbers, end } : null;
+  if (cite.mode === "drop") return { numbers: numbers.filter((number) => number <= cite.max), end };
+  return { numbers, end };
 }
 
 function findEmphasisClose(text, marker, from) {
@@ -394,18 +444,40 @@ function readLink(text, start) {
   };
 }
 
+/** Inline code up to this many characters never splits across lines. */
+const SHORT_CODE = 24;
+/** Sentence punctuation that the app places before a citation run, never after it. */
+const CLOSING_PUNCTUATION = /^[.,;:!?]+/;
+const NEW_TAB = " (opens in a new tab)";
+
+/** Provider and user text follows its own direction; the page chrome stays LTR. */
+function textBlock(doc, name) {
+  const element = doc.createElement(name);
+  element.dir = "auto";
+  return element;
+}
+
+/** A well that scrolls sideways on its own: reachable by keyboard and named. */
+function scrollWell(element, label) {
+  element.tabIndex = 0;
+  element.setAttribute("role", "region");
+  element.setAttribute("aria-label", label);
+  return element;
+}
+
 function buildBlock(doc, block, options) {
   if (block.type === "heading") {
     // The page's own h1 is the question, so answer headings sit one level below it; the
     // class keeps the markdown level for styling.
-    const heading = doc.createElement(`h${Math.min(block.level + 1, 6)}`);
+    const heading = textBlock(doc, `h${Math.min(block.level + 1, 6)}`);
     heading.className = `md-h${block.level}`;
     appendInline(doc, heading, block.inline, options);
     return heading;
   }
 
   if (block.type === "quote") {
-    const quote = doc.createElement("blockquote");
+    // The direction belongs on the quote, so its rule follows the text's start edge.
+    const quote = textBlock(doc, "blockquote");
     const paragraph = doc.createElement("p");
     appendInline(doc, paragraph, block.inline, options);
     quote.append(paragraph);
@@ -413,13 +485,14 @@ function buildBlock(doc, block, options) {
   }
 
   if (block.type === "paragraph") {
-    const paragraph = doc.createElement("p");
+    const paragraph = textBlock(doc, "p");
     appendInline(doc, paragraph, block.inline, options);
     return paragraph;
   }
 
   if (block.type === "list") {
-    const list = doc.createElement(block.ordered ? "ol" : "ul");
+    // The list takes its direction from its items, so the markers and indent follow it.
+    const list = textBlock(doc, block.ordered ? "ol" : "ul");
     for (const item of block.items) {
       const entry = doc.createElement("li");
       appendInline(doc, entry, item, options);
@@ -429,7 +502,7 @@ function buildBlock(doc, block, options) {
   }
 
   if (block.type === "code") {
-    const pre = doc.createElement("pre");
+    const pre = scrollWell(doc.createElement("pre"), "Code");
     const code = doc.createElement("code");
     code.textContent = block.text;
     pre.append(code);
@@ -437,13 +510,15 @@ function buildBlock(doc, block, options) {
   }
 
   if (block.type === "table") {
-    const wrap = doc.createElement("div");
+    const wrap = scrollWell(doc.createElement("div"), "Table");
     wrap.className = "table-wrap";
     const table = doc.createElement("table");
+    table.dir = "auto";
     const head = doc.createElement("thead");
     const headRow = doc.createElement("tr");
     for (const cell of block.header) {
       const th = doc.createElement("th");
+      th.scope = "col";
       th.textContent = cell;
       headRow.append(th);
     }
@@ -472,7 +547,14 @@ function buildBlock(doc, block, options) {
 }
 
 function appendInline(doc, parent, nodes, options) {
-  for (const node of nodes) {
+  for (let index = 0; index < nodes.length; index += 1) {
+    const node = nodes[index];
+
+    if (node.type === "citation") {
+      index = appendCitationRun(doc, parent, nodes, index, options);
+      continue;
+    }
+
     if (node.type === "text") {
       parent.append(doc.createTextNode(node.value));
       continue;
@@ -494,6 +576,7 @@ function appendInline(doc, parent, nodes, options) {
 
     if (node.type === "code") {
       const code = doc.createElement("code");
+      if (node.value.length <= SHORT_CODE) code.className = "is-short";
       code.textContent = node.value;
       parent.append(code);
       continue;
@@ -507,34 +590,108 @@ function appendInline(doc, parent, nodes, options) {
       link.referrerPolicy = "no-referrer";
       // The link text is the provider's; show where it really goes.
       link.title = node.href;
+      link.setAttribute("aria-label", `${inlineText(node.children) || node.href}${NEW_TAB}`);
       appendInline(doc, link, node.children, options);
       parent.append(link);
       continue;
     }
 
-    if (node.type === "citation") {
-      const citation = doc.createElement("a");
-      citation.className = "citation";
-      citation.href = `#source-${node.number}`;
-      citation.setAttribute("aria-label", `Source ${node.number}`);
-      // Drawn as a bare number like the app; the brackets stay in the text for copy and search.
-      const open = doc.createElement("span");
-      open.className = "citation-bracket";
-      open.textContent = "[";
-      const close = doc.createElement("span");
-      close.className = "citation-bracket";
-      close.textContent = "]";
-      citation.append(open, String(node.number), close);
-      if (typeof options.onCitation === "function") {
-        citation.addEventListener("click", (event) => {
-          event.preventDefault();
-          options.onCitation(node.number);
-        });
-      }
-      parent.append(citation);
-      continue;
-    }
-
     throw new Error(`Unknown inline type: ${node.type}`);
   }
+}
+
+/**
+ * Appends the citations starting at nodes[start] as one unbreakable run together with the
+ * word before them and any sentence punctuation that followed them, which moves in front of
+ * the pills as the app writes it: "…pilot project.¹" never strands a pill or a period at the
+ * start of a line. Returns the index of the last node consumed.
+ */
+function appendCitationRun(doc, parent, nodes, start, options) {
+  const pills = [];
+  let index = start;
+  while (index < nodes.length) {
+    const node = nodes[index];
+    if (node.type === "citation") {
+      pills.push(buildCitation(doc, node, options));
+      index += 1;
+      continue;
+    }
+    // "[1] [2]" is one run; the space between the markers goes.
+    if (node.type === "text" && !node.value.trim() && nodes[index + 1]?.type === "citation") {
+      index += 1;
+      continue;
+    }
+    break;
+  }
+
+  let punctuation = "";
+  const after = nodes[index];
+  if (after?.type === "text") {
+    const match = CLOSING_PUNCTUATION.exec(after.value);
+    if (match) {
+      punctuation = match[0];
+      const rest = after.value.slice(punctuation.length);
+      nodes = nodes.slice();
+      // Rewrites the following text without touching the caller's parsed blocks.
+      nodes[index] = { type: "text", value: rest };
+    }
+  }
+
+  const run = doc.createElement("span");
+  run.className = "cite-run";
+  const before = parent.lastChild;
+  if (before?.nodeType === 3) {
+    const value = before.data.replace(/\s+$/, "");
+    const split = value.search(/\S+$/);
+    if (split >= 0) {
+      before.data = value.slice(0, split);
+      run.append(value.slice(split));
+      if (!before.data) before.remove();
+    } else if (value) {
+      before.data = value;
+    } else {
+      before.remove();
+    }
+  } else if (before?.nodeType === 1) {
+    run.append(before);
+  }
+  if (punctuation) run.append(punctuation);
+  // The first pill keeps a little air from the word; the rest sit close together.
+  pills[0].classList.add("is-lead");
+  run.append(...pills);
+  parent.append(run);
+
+  if (after?.type === "text") {
+    const rest = nodes[index].value;
+    if (rest) parent.append(doc.createTextNode(rest));
+    return index;
+  }
+  return index - 1;
+}
+
+function buildCitation(doc, node, options) {
+  const pending = node.pending === true;
+  const citation = doc.createElement(pending ? "span" : "a");
+  citation.className = pending ? "citation is-pending" : "citation";
+  // Drawn as a bare number like the app; the brackets stay in the text for copy and search.
+  const open = doc.createElement("span");
+  open.className = "visually-hidden";
+  open.textContent = "[";
+  const close = doc.createElement("span");
+  close.className = "visually-hidden";
+  close.textContent = "]";
+  citation.append(open, String(node.number), close);
+  if (pending) {
+    citation.setAttribute("aria-hidden", "true");
+    return citation;
+  }
+  citation.href = `#source-${node.number}`;
+  citation.setAttribute("aria-label", `Source ${node.number}`);
+  if (typeof options.onCitation === "function") {
+    citation.addEventListener("click", (event) => {
+      event.preventDefault();
+      options.onCitation(node.number);
+    });
+  }
+  return citation;
 }

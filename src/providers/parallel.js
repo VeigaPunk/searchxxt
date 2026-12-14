@@ -22,7 +22,7 @@ const BASE_INSTRUCTIONS =
   "Use short paragraphs; use headings and lists only when they make the answer easier to scan. " +
   "Do not write citation markers or a list of sources; citations are attached separately.";
 
-const UNAUTHORIZED_MESSAGE = "Your Parallel API key was rejected. Check it in Settings.";
+const UNAUTHORIZED_MESSAGE = "Parallel didn't accept your API key. Check it in Settings.";
 const CHECK_KEY_MESSAGE = "Parallel didn't accept that API key. Check it at platform.parallel.ai.";
 const OUT_OF_CREDITS_MESSAGE =
   "Your Parallel account is out of credits. Add credits at platform.parallel.ai and try again.";

@@ -25,7 +25,7 @@ const FALLBACK_INTRO =
 const FALLBACK_REFUSED_MESSAGE =
   "Your Brave Search API plan doesn't include this request. Compare plans at api-dashboard.search.brave.com.";
 const FALLBACK_NO_RESULTS = "Brave Search found no results for this question.";
-const UNAUTHORIZED_MESSAGE = "Your Brave Search API key was rejected. Check it in Settings.";
+const UNAUTHORIZED_MESSAGE = "Brave Search didn't accept your API key. Check it in Settings.";
 const INVALID_KEY_MESSAGE =
   "Brave Search didn't accept that API key. Check it at api-dashboard.search.brave.com.";
 const NO_PLAN_MESSAGE =

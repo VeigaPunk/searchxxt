@@ -1,20 +1,32 @@
 /* The answer surface: Chrome/Edge side panel, Firefox sidebar, a Firefox for Android tab
-   and a desktop tab all load this one page. Layout only; colours, type, radii and the
-   shared primitives come from ui/base.css. */
+   and a desktop tab all load this one page. Layout only; colours, type, radii, targets,
+   scrollbars and the shared primitives come from ui/base.css. */
 
 :root {
   /* Page margin: 16 in a 320px sidebar, wider once there is room. */
   --gutter: var(--s-4);
   /* About 72 characters of body-lg monospace (0.6em advance at 15px). */
   --measure: 648px;
-  --hit: 36px;
   /* Width of the empty state's hint list and the setup notice under it. */
   --empty-measure: 400px;
+  /* Reading size of the answer: 14/22 in a narrow panel, body-lg from 480px. */
+  --answer-fs: var(--fs-title-sm);
+  --answer-lh: calc(var(--lh-title-sm) + 2px);
+  /* Heights of the sticky header and the docked composer, kept current by sidepanel.js. */
+  --chrome-top: 0px;
+  --chrome-bottom: 0px;
 }
 
 @media (min-width: 400px) {
   :root {
     --gutter: var(--s-5);
+  }
+}
+
+@media (min-width: 480px) {
+  :root {
+    --answer-fs: var(--fs-body-lg);
+    --answer-lh: var(--lh-body-lg);
   }
 }
 
@@ -24,10 +36,9 @@
   }
 }
 
-@media (pointer: coarse) {
-  :root {
-    --hit: 44px;
-  }
+/* A focused element scrolls clear of the sticky header and the dock. */
+html {
+  scroll-padding-block: calc(var(--chrome-top) + var(--s-2)) calc(var(--chrome-bottom) + var(--s-2));
 }
 
 body {
@@ -63,20 +74,7 @@ svg .filled {
   stroke: none;
 }
 
-/* Small buttons keep a 36px (44px on touch) hit area around a quieter visual. */
-.hit {
-  position: relative;
-}
-
-.hit::after {
-  position: absolute;
-  inset: calc((var(--hit) - 28px) / -2) 0;
-  content: "";
-}
-
 .icon-button {
-  width: var(--hit);
-  min-height: var(--hit);
   color: var(--text-muted);
 }
 
@@ -112,8 +110,9 @@ svg .filled {
   padding-block: var(--s-1);
 }
 
-.topbar-wordmark {
-  font-size: var(--fs-title-lg);
+/* The first screen has one lock-up, the hero; the header keeps only its controls. */
+.is-home .topbar-wordmark {
+  visibility: hidden;
 }
 
 .topbar-end {
@@ -121,7 +120,7 @@ svg .filled {
   align-items: center;
   gap: var(--s-1);
   min-width: 0;
-  margin-right: calc(var(--s-2) * -1);
+  margin-inline-end: calc(var(--s-2) * -1);
 }
 
 .provider-chip {
@@ -169,15 +168,13 @@ svg .filled {
 }
 
 .empty-wordmark {
-  font-size: calc(var(--fs-display) * 1.5);
+  font-size: var(--fs-lockup-lg);
 }
 
 .empty-lede {
   max-width: 34ch;
   margin-top: var(--s-4);
   color: var(--text-muted);
-  font-size: var(--fs-body);
-  line-height: var(--lh-body);
   text-wrap: balance;
 }
 
@@ -187,7 +184,7 @@ svg .filled {
   margin: var(--s-8) 0 0;
   padding: 0;
   list-style: none;
-  text-align: left;
+  text-align: start;
 }
 
 .hint {
@@ -199,6 +196,7 @@ svg .filled {
   color: var(--text-muted);
   font-size: var(--fs-small);
   line-height: var(--lh-small);
+  text-wrap: balance;
 }
 
 .hint:last-child {
@@ -228,15 +226,15 @@ body.is-unconfigured #error {
   flex-direction: column;
 }
 
+/* The question is the page title. */
 .question {
   font-size: var(--fs-title-lg);
-  font-weight: 500;
+  font-weight: 600;
   line-height: var(--lh-title-lg);
   overflow-wrap: anywhere;
-  text-wrap: pretty;
 }
 
-/* "Answer" with the mark, as the app labels the section. */
+/* "Answer" with the mark, as the app labels the section. A label, not a heading. */
 .turn-label {
   display: flex;
   align-items: center;
@@ -281,8 +279,8 @@ body.is-unconfigured #error {
 
 /* ── Answer ────────────────────────────────────────────────────────────────── */
 .answer {
-  font-size: var(--fs-title-sm);
-  line-height: calc(var(--lh-title-sm) + 2px);
+  font-size: var(--answer-fs);
+  line-height: var(--answer-lh);
   overflow-wrap: anywhere;
 }
 
@@ -290,22 +288,15 @@ body.is-unconfigured #error {
   margin-top: var(--s-3);
 }
 
-@media (min-width: 480px) {
-  .answer {
-    font-size: var(--fs-body-lg);
-    line-height: var(--lh-body-lg);
-  }
-}
-
 .answer > * + * {
   margin-top: var(--s-4);
 }
 
+/* Headings sit under the question: never larger than it, never smaller than the text. */
 .answer > :is(h2, h3, h4, h5, h6) {
   margin-top: var(--s-6);
   font-weight: 600;
   overflow-wrap: anywhere;
-  text-wrap: pretty;
 }
 
 .answer > :is(h2, h3, h4, h5, h6):first-child {
@@ -317,22 +308,29 @@ body.is-unconfigured #error {
 }
 
 .answer .md-h1 {
-  font-size: var(--fs-title-lg);
-  line-height: var(--lh-title-lg);
-}
-
-.answer .md-h2 {
   font-size: var(--fs-title);
   line-height: var(--lh-title);
 }
 
-.answer :is(.md-h3, .md-h4, .md-h5, .md-h6) {
+.answer .md-h2 {
   font-size: var(--fs-title-sm);
   line-height: var(--lh-title-sm);
 }
 
+.answer :is(.md-h3, .md-h4, .md-h5, .md-h6) {
+  font-size: var(--answer-fs);
+  line-height: var(--answer-lh);
+}
+
 .answer :is(.md-h4, .md-h5, .md-h6) {
   color: var(--text-muted);
+}
+
+@media (min-width: 480px) {
+  .answer .md-h2 {
+    font-size: var(--answer-fs);
+    line-height: var(--answer-lh);
+  }
 }
 
 .answer strong {
@@ -341,7 +339,7 @@ body.is-unconfigured #error {
 
 .answer :is(ul, ol) {
   margin-bottom: 0;
-  padding-left: 1.75em;
+  padding-inline-start: 1.75em;
 }
 
 .answer li + li {
@@ -362,6 +360,14 @@ body.is-unconfigured #error {
   background: var(--surface-sunken);
   font-size: var(--fs-body);
   overflow-wrap: anywhere;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* A short code chip never splits across two lines. */
+.answer :not(pre) > code.is-short {
+  overflow-wrap: normal;
+  white-space: nowrap;
 }
 
 /* Code and tables scroll inside their own well; the page never scrolls sideways. */
@@ -369,9 +375,9 @@ body.is-unconfigured #error {
 .answer .table-wrap {
   max-width: 100%;
   overflow-x: auto;
-  scrollbar-width: thin;
+  border: 1px solid var(--border);
   border-radius: var(--r-sm);
-  background: var(--surface-sunken);
+  background: var(--surface-well);
   overscroll-behavior-x: contain;
 }
 
@@ -402,7 +408,7 @@ body.is-unconfigured #error {
   padding: var(--s-2) var(--s-3);
   border-bottom: 1px solid var(--border);
   overflow-wrap: break-word;
-  text-align: left;
+  text-align: start;
   vertical-align: top;
 }
 
@@ -417,8 +423,8 @@ body.is-unconfigured #error {
 
 .answer blockquote {
   margin-inline: 0;
-  padding-left: var(--s-3);
-  border-left: 3px solid var(--border-strong);
+  padding-inline-start: var(--s-3);
+  border-inline-start: 3px solid var(--border-strong);
   color: var(--text-muted);
 }
 
@@ -433,15 +439,23 @@ body.is-unconfigured #error {
   font-weight: 500;
 }
 
-/* The brackets stay in the text (copy, find-in-page, screen readers' text mode) but only
-   the number is drawn, as in the app. */
-.citation-bracket {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+/* The word before a citation run, any punctuation and the pills wrap as one unit. */
+.cite-run {
   white-space: nowrap;
+}
+
+.answer .citation {
+  margin: 0 0 0 2px;
+}
+
+.answer .citation.is-lead {
+  margin-inline-start: var(--s-1);
+}
+
+@media (pointer: coarse) {
+  .answer .citation {
+    margin-inline-start: var(--s-2);
+  }
 }
 
 /* ── After the answer ──────────────────────────────────────────────────────── */
@@ -462,7 +476,7 @@ body.is-unconfigured #error {
 }
 
 .turn-note .btn {
-  margin-right: calc(var(--s-2) * -1);
+  margin-inline-end: calc(var(--s-3) * -1);
 }
 
 .answer-meta {
@@ -472,7 +486,7 @@ body.is-unconfigured #error {
   justify-content: space-between;
   gap: 0 var(--s-3);
   margin-top: var(--s-3);
-  margin-left: calc((var(--hit) - 16px) / -2);
+  margin-inline-start: calc((var(--hit) - 16px) / -2);
 }
 
 .answer-credit {
@@ -513,6 +527,8 @@ body.is-unconfigured #error {
 }
 
 .sources {
+  /* The number disc; the hairline between rows starts where the text does. */
+  --badge: 24px;
   margin: 0 calc(var(--s-2) * -1);
   padding: 0;
   list-style: none;
@@ -521,7 +537,8 @@ body.is-unconfigured #error {
 .source {
   position: relative;
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
+  grid-template-columns: var(--badge) minmax(0, 1fr);
+  align-items: center;
   gap: var(--s-3);
   padding: var(--s-3) var(--s-2);
   border-radius: var(--r-sm);
@@ -531,25 +548,23 @@ body.is-unconfigured #error {
 .source + .source::before {
   position: absolute;
   top: 0;
-  right: var(--s-2);
-  left: calc(24px + var(--s-3) + var(--s-2));
+  inset-inline: calc(var(--badge) + var(--s-3) + var(--s-2)) var(--s-2);
   border-top: 1px solid var(--border);
   content: "";
 }
 
 .source:hover + .source::before,
 .source.is-targeted + .source::before,
-.source:has(a.source-title:focus-visible) + .source::before,
-.source + .source:is(:hover, .is-targeted)::before {
+.source:has(:focus-visible) + .source::before,
+.source + .source:is(:hover, .is-targeted, :has(:focus-visible))::before {
   border-top-color: transparent;
 }
 
 .source-number {
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
-  margin-top: 1px;
+  width: var(--badge);
+  height: var(--badge);
   border-radius: var(--r-pill);
   background: var(--surface-sunken);
   color: var(--text-muted);
@@ -579,13 +594,20 @@ body.is-unconfigured #error {
   line-height: var(--lh-small);
 }
 
+/* The app's favicon: a letter monogram under the image, which covers it once it loads. */
 .source-favicon {
-  display: block;
-  flex: none;
-  width: 16px;
-  height: 16px;
+  --size: 16px;
+  position: relative;
+  overflow: hidden;
   border-radius: var(--r-pill);
-  background: var(--surface-sunken);
+}
+
+.source-favicon img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--surface-raised);
   object-fit: cover;
 }
 
@@ -606,11 +628,10 @@ body.is-unconfigured #error {
   overflow-wrap: anywhere;
   text-decoration: none;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  -webkit-line-clamp: 3;
 }
 
-/* The title link covers the whole row, so the row is one target. */
+/* The title link covers the whole row, so the row is one target with one inside ring. */
 a.source-title::after {
   position: absolute;
   inset: 0;
@@ -620,11 +641,6 @@ a.source-title::after {
 
 a.source-title:focus-visible {
   outline: none;
-}
-
-.source:has(a.source-title:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: 0;
 }
 
 .source:has(a.source-title):hover {
@@ -656,10 +672,9 @@ a.source-title:hover {
 
 /* ── Notices ───────────────────────────────────────────────────────────────── */
 #error {
-  flex-wrap: wrap;
   align-items: flex-start;
   margin-top: var(--s-5);
-  padding-right: var(--s-3);
+  padding-inline-end: var(--s-2);
 }
 
 .notice-icon {
@@ -671,14 +686,12 @@ a.source-title:hover {
   display: none;
 }
 
-#error.is-info .notice-icon {
-  color: var(--accent);
-}
-
+/* The message is one block; below 480px the actions take their own row, at the end. */
 .notice-message {
   flex: 1 1 0;
   min-width: 0;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .notice-actions {
@@ -693,14 +706,10 @@ a.source-title:hover {
   display: none;
 }
 
-@media (min-width: 400px) {
-  .notice-message {
-    flex-basis: 16ch;
-  }
-
+@media (min-width: 480px) {
   .notice-actions {
     width: auto;
-    margin-left: auto;
+    margin-inline-start: auto;
   }
 }
 
@@ -733,17 +742,12 @@ a.source-title:hover {
   display: inline-block;
   width: 6px;
   height: 6px;
-  margin-right: var(--s-2);
+  margin-inline-end: var(--s-2);
   border-radius: var(--r-pill);
   background: var(--accent);
   content: "";
   vertical-align: 2px;
   animation: status-pulse 1.2s var(--ease) infinite alternate;
-}
-
-/* Spoken, not drawn: the thread already shows this state. */
-.status.is-quiet {
-  color: transparent;
 }
 
 @keyframes status-pulse {
@@ -759,48 +763,54 @@ a.source-title:hover {
 }
 
 .composer {
+  --field-inset: calc((var(--hit) - var(--lh-body-lg)) / 2);
   display: flex;
   align-items: flex-end;
   gap: var(--s-2);
   padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   border-radius: var(--r-lg);
   background: var(--surface-raised);
   cursor: text;
-  transition:
-    border-color var(--dur-fast) var(--ease),
-    box-shadow var(--dur-fast) var(--ease);
+  transition: border-color var(--dur-fast) var(--ease);
 }
 
 .composer:hover {
-  border-color: var(--border-strong);
+  border-color: var(--text-muted);
 }
 
 .composer:has(.composer-field:focus) {
   border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .composer:has(.composer-field:disabled) {
+  border-color: var(--border);
   background: var(--surface-sunken);
   cursor: default;
 }
 
+/* The inset sits outside the scroller, so a scrolled line never meets the border; the
+   field draws no scrollbar of its own. Six lines, then it scrolls. */
 .composer-field {
   flex: 1;
   min-width: 0;
-  max-height: calc(6 * var(--lh-body-lg) + 2 * var(--s-2));
-  min-height: var(--hit);
-  padding: calc((var(--hit) - var(--lh-body-lg)) / 2) 0;
+  min-height: var(--lh-body-lg);
+  max-height: calc(6 * var(--lh-body-lg));
+  margin-block: var(--field-inset);
+  padding: 0;
   overflow-y: auto;
   border: 0;
   background: transparent;
   color: var(--text);
-  scrollbar-width: thin;
   font-size: var(--fs-body-lg);
   line-height: var(--lh-body-lg);
   resize: none;
   overflow-wrap: anywhere;
+  scrollbar-width: none;
+}
+
+.composer-field::-webkit-scrollbar {
+  display: none;
 }
 
 .composer-field:focus-visible {
@@ -820,12 +830,7 @@ a.source-title:hover {
 .composer-action {
   display: flex;
   flex: none;
-}
-
-.send-button,
-.stop-button {
-  width: var(--hit);
-  min-height: var(--hit);
+  gap: var(--s-1);
 }
 
 .send-button {
@@ -849,12 +854,6 @@ a.source-title:hover {
   opacity: 1;
 }
 
-.send-button svg,
-.stop-button svg {
-  width: 16px;
-  height: 16px;
-}
-
 .send-button svg {
   stroke-width: 1.9;
 }
@@ -868,6 +867,23 @@ a.source-title:hover {
   opacity: 0.88;
 }
 
+/* Short windows (400% zoom, a phone keyboard): the header scrolls away and an empty status
+   line takes no room, so the reading area is not squeezed between two bars. */
+@media (max-height: 420px) {
+  .topbar {
+    position: static;
+  }
+
+  .status:not(.has-text) {
+    min-height: 0;
+    margin-bottom: 0;
+  }
+
+  .empty-state {
+    padding-block: var(--s-4);
+  }
+}
+
 @media (forced-colors: active) {
   .composer:has(.composer-field:focus) {
     outline: 2px solid Highlight;
@@ -875,5 +891,10 @@ a.source-title:hover {
 
   .source.is-targeted {
     outline: 2px solid Highlight;
+  }
+
+  .answer pre,
+  .answer .table-wrap {
+    border-color: CanvasText;
   }
 }

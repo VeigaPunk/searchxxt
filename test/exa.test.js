@@ -286,7 +286,7 @@ test("in-stream ERROR chunks map like the app", async () => {
       code: 401,
       message: "Bad key",
       kind: "unauthorized",
-      text: "Your Exa API key was rejected. Check it in Settings.",
+      text: "Exa didn't accept your API key. Check it in Settings.",
     },
     {
       code: 402,
@@ -357,7 +357,7 @@ test("HTTP failures map to user-facing errors", async () => {
       status: 401,
       body: REAL_401_BODY,
       kind: "unauthorized",
-      message: "Your Exa API key was rejected. Check it in Settings.",
+      message: "Exa didn't accept your API key. Check it in Settings.",
     },
     {
       status: 402,
@@ -433,7 +433,7 @@ test("a 401 with the recorded body is the fixed rejection sentence, not provider
   const { promise, events } = startAsk(new Response(REAL_401_BODY, { status: 401 }));
   const error = await failureOf(promise);
 
-  assertSearchError(error, "unauthorized", "Your Exa API key was rejected. Check it in Settings.");
+  assertSearchError(error, "unauthorized", "Exa didn't accept your API key. Check it in Settings.");
   assert.ok(!error.message.includes("Invalid API key"));
   assert.deepEqual(events, [{ type: "status", message: "Searching the web" }]);
 });

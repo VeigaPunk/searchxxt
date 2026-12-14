@@ -357,7 +357,7 @@ test("a 403 RESOURCE_NOT_ALLOWED is unauthorized and never falls back", async ()
 
   assert.ok(failure instanceof SearchError);
   assert.equal(failure.kind, "unauthorized");
-  assert.equal(failure.message, "Your Brave Search API key was rejected. Check it in Settings.");
+  assert.equal(failure.message, "Brave Search didn't accept your API key. Check it in Settings.");
   assert.equal(calls.length, 1, "no web search fallback request");
   assert.deepEqual(events, [STATUS]);
 });
@@ -396,7 +396,7 @@ test("http errors map to the app's failure kinds", async () => {
       status: 401,
       body: { error: { status: 401, code: "INVALID_TOKEN", detail: "bad" } },
       kind: "unauthorized",
-      message: "Your Brave Search API key was rejected. Check it in Settings.",
+      message: "Brave Search didn't accept your API key. Check it in Settings.",
     },
     {
       name: "422 invalid token",
@@ -409,7 +409,7 @@ test("http errors map to the app's failure kinds", async () => {
         },
       },
       kind: "unauthorized",
-      message: "Your Brave Search API key was rejected. Check it in Settings.",
+      message: "Brave Search didn't accept your API key. Check it in Settings.",
     },
     {
       name: "429 rate limited",
