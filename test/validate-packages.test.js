@@ -13,7 +13,11 @@ import { validateDist, validatePackageBytes } from "../tools/validate-packages.m
 const NAME = "Search — cited answers";
 const DESCRIPTION =
   "Ask a question or highlight text to get a streamed answer with numbered citations from Exa, Parallel or Brave, using your own key.";
-const VERSION = "0.1.1";
+const VERSION = "0.2.0";
+const OFL = Buffer.from(
+  "This Font Software is licensed under the SIL Open Font License, Version 1.1.\n\nSIL OPEN FONT LICENSE Version 1.1 - 26 February 2007\n",
+);
+const FONT = Buffer.from("wOF2-fixture");
 
 function png(size) {
   const rgba = Buffer.alloc(size * size * 4);
@@ -73,8 +77,19 @@ function filesFor(manifest) {
   const files = {
     "manifest.json": Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`),
     "src/background.js": Buffer.from("export {};\n"),
-    "src/options.html": Buffer.from("<!doctype html><title>Options</title>\n"),
-    "src/sidepanel.html": Buffer.from("<!doctype html><title>Search</title>\n"),
+    "src/options.html": Buffer.from(page("Options", "options")),
+    "src/options.css": Buffer.from(".page { color: var(--text); }\n"),
+    "src/options.js": Buffer.from('import { load } from "./lib/storage.js";\nload();\n'),
+    "src/sidepanel.html": Buffer.from(page("Search", "sidepanel")),
+    "src/sidepanel.css": Buffer.from(".panel { color: var(--text); }\n"),
+    "src/sidepanel.js": Buffer.from('import { load } from "./lib/storage.js";\nload();\n'),
+    "src/lib/storage.js": Buffer.from("export function load() {}\n"),
+    "src/ui/theme.js": Buffer.from("(() => {})();\n"),
+    "src/ui/base.css": Buffer.from(
+      '@font-face { font-family: "Mono"; src: url("../fonts/Mono-Regular.woff2") format("woff2"); }\n',
+    ),
+    "src/fonts/Mono-Regular.woff2": FONT,
+    "src/fonts/OFL.txt": OFL,
     "src/content/selection.js": Buffer.from("export {};\n"),
     "icons/icon16.png": png(16),
     "icons/icon32.png": png(32),
@@ -82,6 +97,18 @@ function filesFor(manifest) {
     "icons/icon128.png": png(128),
   };
   return files;
+}
+
+/** A page that loads the shared foundation the way the real pages do. */
+function page(title, name) {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>${title}</title>
+<script src="ui/theme.js"></script>
+<link rel="stylesheet" href="ui/base.css">
+<link rel="stylesheet" href="${name}.css">
+<!-- <link rel="stylesheet" href="commented-out.css"> -->
+</head><body><script type="module" src="${name}.js"></script></body></html>
+`;
 }
 
 function zipOf(files) {
@@ -143,11 +170,86 @@ test("catches an icon whose pixels do not match the declared size", () => {
 });
 
 test("catches a package version that differs from package.json", () => {
-  const result = validate(filesFor(chromeManifest()), { version: "0.2.0" });
+  const result = validate(filesFor(chromeManifest()), { version: "0.3.0" });
   assert.ok(
-    result.errors.some((error) => error.includes("manifest version 0.1.1 != package.json version 0.2.0")),
+    result.errors.some((error) => error.includes("manifest version 0.2.0 != package.json version 0.3.0")),
     result.errors.join("\n"),
   );
+});
+
+test("refuses fonts shipped without their OFL licence", () => {
+  const files = filesFor(chromeManifest());
+  delete files["src/fonts/OFL.txt"];
+  const result = validate(files);
+  assert.ok(
+    result.errors.some((error) => error.includes("ship without their licence src/fonts/OFL.txt")),
+    result.errors.join("\n"),
+  );
+});
+
+test("refuses an OFL.txt that is not the licence", () => {
+  const files = filesFor(chromeManifest());
+  files["src/fonts/OFL.txt"] = Buffer.from("TODO\n");
+  const result = validate(files);
+  assert.ok(result.errors.some((error) => error.includes("does not contain the SIL Open Font License")));
+});
+
+test("refuses a stylesheet that points at a font the package lacks", () => {
+  const files = filesFor(chromeManifest());
+  delete files["src/fonts/Mono-Regular.woff2"];
+  const result = validate(files);
+  assert.ok(
+    result.errors.some((error) =>
+      error.includes("src/ui/base.css references a url() that is not packaged: src/fonts/Mono-Regular.woff2"),
+    ),
+    result.errors.join("\n"),
+  );
+  // With no font left, the licence on its own is fine.
+  assert.ok(!result.errors.some((error) => error.includes("licence")));
+});
+
+test("refuses a page whose script or stylesheet is not packaged", () => {
+  const files = filesFor(chromeManifest());
+  delete files["src/ui/theme.js"];
+  delete files["src/sidepanel.css"];
+  const result = validate(files);
+  for (const expected of [
+    "src/options.html references a script that is not packaged: src/ui/theme.js",
+    "src/sidepanel.html references a script that is not packaged: src/ui/theme.js",
+    "src/sidepanel.html references a stylesheet that is not packaged: src/sidepanel.css",
+  ]) {
+    assert.ok(result.errors.includes(`chrome: ${expected}`), `${expected}\n${result.errors.join("\n")}`);
+  }
+  assert.ok(!result.errors.some((error) => error.includes("commented-out.css")));
+});
+
+test("refuses a module import of a file that is not packaged", () => {
+  const files = filesFor(chromeManifest());
+  delete files["src/lib/storage.js"];
+  const result = validate(files);
+  assert.ok(
+    result.errors.some((error) => error.includes("src/options.js references a module that is not packaged: src/lib/storage.js")),
+    result.errors.join("\n"),
+  );
+});
+
+test("refuses remote stylesheets, scripts and fonts", () => {
+  const files = filesFor(chromeManifest());
+  files["src/options.html"] = Buffer.from(
+    '<!doctype html><link rel="stylesheet" href="https://fonts.example.com/a.css"><script src="//cdn.example.com/x.js"></script>',
+  );
+  files["src/ui/base.css"] = Buffer.from('@font-face { src: url(https://fonts.example.com/m.woff2); }\n');
+  delete files["src/fonts/Mono-Regular.woff2"];
+  delete files["src/fonts/OFL.txt"];
+  const result = validate(files);
+  assert.equal(result.errors.filter((error) => error.includes("loads a remote")).length, 3, result.errors.join("\n"));
+});
+
+test("refuses references that climb out of the package", () => {
+  const files = filesFor(chromeManifest());
+  files["src/ui/base.css"] = Buffer.from('@import "../../../secret.css";\n');
+  const result = validate(files);
+  assert.ok(result.errors.some((error) => error.includes("outside the package")), result.errors.join("\n"));
 });
 
 test("catches a package version that differs from the listing", () => {
