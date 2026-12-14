@@ -354,6 +354,8 @@ function renderSources() {
         image.src = shown.favicon;
         // A broken or blocked favicon leaves the letter; it is never fetched twice.
         image.addEventListener("error", () => image.remove(), { once: true });
+        // Until it has loaded (or while a slow host keeps it pending) the letter shows.
+        image.addEventListener("load", () => image.classList.add("is-loaded"), { once: true });
         favicon.append(image);
       }
       const domain = document.createElement("span");

@@ -20,9 +20,11 @@ const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 /**
  * Parses the answer markdown subset into block objects.
  *
- * A citation marker is `[n]` or `[n, m]` with one to three digits per number, not glued to
- * a letter or digit (`arr[3]` is text) and not a link label. What happens to a marker
- * depends on `options.citations`:
+ * A citation marker is `[n]` or `[n, m]` with one to three digits per number (`[2024]` is
+ * text), outside code and not a link label. Numbers that cite existing sources are citations
+ * wherever the marker sits, glued to a word or not. A marker glued to a letter or digit
+ * whose numbers have no source (`arr[3]`) is text, except while streaming, when its source
+ * may still be on its way. Otherwise what happens depends on `options.citations`:
  * - "text" (default): numbers within 1..sourceCount become citations; any other marker
  *   stays literal text.
  * - "pending" (a streaming answer): numbers within range become citations, numbers beyond
@@ -373,7 +375,6 @@ function parseInline(text, cite) {
  */
 function readCitation(text, start, cite, lastMarkerEnd) {
   const previous = start > 0 ? text[start - 1] : "";
-  if (previous && LETTER_OR_DIGIT.test(previous)) return null;
   // `]` before a marker is a link label (`[text][1]`) unless it closed a marker itself.
   if (previous === "]" && lastMarkerEnd !== start) return null;
   if (previous === "!") return null;
@@ -385,7 +386,12 @@ function readCitation(text, start, cite, lastMarkerEnd) {
   const numbers = match[1].split(",").map((part) => Number(part.trim()));
   if (numbers.some((number) => number < 1)) return null;
   const inRange = numbers.every((number) => number <= cite.max);
-  if (cite.mode === "text") return inRange ? { numbers, end } : null;
+  // Providers glue markers to words ("storage[1]"), so a marker that cites existing sources
+  // is a citation wherever it sits. Glued to a letter or digit with no source behind it,
+  // it is an index such as `arr[3]` and stays text.
+  const glued = previous !== "" && LETTER_OR_DIGIT.test(previous);
+  if (inRange) return { numbers, end };
+  if (cite.mode === "text" || (glued && cite.mode === "drop")) return null;
   if (cite.mode === "drop") return { numbers: numbers.filter((number) => number <= cite.max), end };
   return { numbers, end };
 }

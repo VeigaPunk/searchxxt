@@ -187,10 +187,49 @@ test("a marker has one to three digits, so years and long numbers stay text", ()
   }
 });
 
-test("a marker glued to a letter or digit is an index, not a citation", () => {
+test("a marker glued to a word cites when its source exists", () => {
   for (const options of [undefined, { citations: "pending" }, { citations: "drop" }]) {
-    const [block] = parseAnswer("See arr[3], x[1] and 2[2].", 3, options);
-    assert.deepEqual(block.inline, [text("See arr[3], x[1] and 2[2].")], JSON.stringify(options));
+    const [block] = parseAnswer("Grid storage[1] is cheap.", 2, options);
+    assert.deepEqual(
+      block.inline,
+      [text("Grid storage"), { type: "citation", number: 1 }, text(" is cheap.")],
+      JSON.stringify(options),
+    );
+    const [one] = parseAnswer("See arr[1].", 1, options);
+    assert.deepEqual(one.inline, [text("See arr"), { type: "citation", number: 1 }, text(".")], JSON.stringify(options));
+  }
+});
+
+test("a glued marker with no source is text once the answer ends", () => {
+  for (const options of [undefined, { citations: "drop" }]) {
+    const [index] = parseAnswer("See arr[3] and x[1].", 2, options);
+    assert.deepEqual(index.inline, [text("See arr[3] and x"), { type: "citation", number: 1 }, text(".")], JSON.stringify(options));
+    const [none] = parseAnswer("Grid storage[1] is cheap.", 0, options);
+    assert.deepEqual(none.inline, [text("Grid storage[1] is cheap.")], JSON.stringify(options));
+  }
+  // While streaming its source may still arrive, so it holds a pending pill.
+  const [streaming] = parseAnswer("Grid storage[1] is cheap.", 0, { citations: "pending" });
+  assert.deepEqual(streaming.inline, [
+    text("Grid storage"),
+    { type: "citation", number: 1, pending: true },
+    text(" is cheap."),
+  ]);
+});
+
+test("an uncited marker that stands apart is dropped when the answer ends", () => {
+  const [block] = parseAnswer("Fact [3] here, [2] there.", 2, { citations: "drop" });
+  assert.deepEqual(block.inline, [text("Fact here, "), { type: "citation", number: 2 }, text(" there.")]);
+});
+
+test("nothing inside code is a marker", () => {
+  for (const options of [undefined, { citations: "pending" }, { citations: "drop" }]) {
+    const [inline, fenced] = parseAnswer("Use `arr[1]` and `[2]` here.\n\n```\nx = y[1] + [2]\n```", 2, options);
+    assert.deepEqual(
+      inline.inline,
+      [text("Use "), { type: "code", value: "arr[1]" }, text(" and "), { type: "code", value: "[2]" }, text(" here.")],
+      JSON.stringify(options),
+    );
+    assert.deepEqual(fenced, { type: "code", text: "x = y[1] + [2]" });
   }
 });
 

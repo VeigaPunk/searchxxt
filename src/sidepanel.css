@@ -611,6 +611,10 @@ body.is-unconfigured #error {
   object-fit: cover;
 }
 
+.source-favicon img:not(.is-loaded) {
+  visibility: hidden;
+}
+
 .source-domain {
   min-width: 0;
   overflow: hidden;
