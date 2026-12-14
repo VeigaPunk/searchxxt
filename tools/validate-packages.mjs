@@ -68,6 +68,106 @@ function fail(errors, message) {
   errors.push(message);
 }
 
+const FONT_FILE = /\.(woff2?|ttf|otf)$/i;
+
+/**
+ * Bundled fonts must ship with their licence: the SIL Open Font License 1.1 requires the
+ * licence text to accompany every redistributed copy, so a font directory without its
+ * `OFL.txt` (holding the actual licence) is refused.
+ */
+export function checkFontLicenses(entries, target) {
+  const errors = [];
+  const fontDirs = new Set([...entries.keys()].filter((name) => FONT_FILE.test(name)).map((name) => path.posix.dirname(name)));
+  for (const dir of [...fontDirs].sort()) {
+    const license = `${dir}/OFL.txt`;
+    if (!entries.has(license)) {
+      errors.push(`${target}: fonts in ${dir}/ ship without their licence ${license}`);
+    } else if (!/SIL OPEN FONT LICENSE/i.test(entries.get(license).toString("utf8"))) {
+      errors.push(`${target}: ${license} does not contain the SIL Open Font License text`);
+    }
+  }
+  return errors;
+}
+
+/**
+ * Local files referenced by the package's pages, stylesheets and modules:
+ * `<script src>` and `<link href>` in HTML, `url()` and `@import` in CSS, and static or
+ * literal dynamic `import` specifiers that start with `./`, `../` or `/` in JavaScript.
+ * Remote references are reported separately: the extension pages' CSP allows only
+ * packaged scripts, stylesheets and fonts.
+ *
+ * @returns {Array<{ from: string, kind: string, ref: string }>}
+ */
+export function packageReferences(entries) {
+  const refs = [];
+  for (const [name, data] of entries) {
+    const extension = path.posix.extname(name).toLowerCase();
+    if (![".html", ".css", ".js", ".mjs"].includes(extension)) continue;
+    const text = data.toString("utf8");
+    if (extension === ".html") {
+      const html = text.replace(/<!--[\s\S]*?-->/g, "");
+      for (const match of html.matchAll(/<script\b[^>]*?\bsrc\s*=\s*(["'])(.*?)\1/gi)) {
+        refs.push({ from: name, kind: "script", ref: match[2] });
+      }
+      for (const match of html.matchAll(/<link\b[^>]*>/gi)) {
+        const href = /\bhref\s*=\s*(["'])(.*?)\1/i.exec(match[0]);
+        if (!href) continue;
+        const rel = /\brel\s*=\s*(["'])(.*?)\1/i.exec(match[0])?.[2].toLowerCase() ?? "";
+        refs.push({ from: name, kind: rel.split(/\s+/).includes("stylesheet") ? "stylesheet" : `link rel="${rel}"`, ref: href[2] });
+      }
+    } else if (extension === ".css") {
+      const css = text.replace(/\/\*[\s\S]*?\*\//g, "");
+      for (const match of css.matchAll(/@import\s+(?:url\(\s*)?(["'])(.*?)\1/gi)) {
+        refs.push({ from: name, kind: "@import", ref: match[2] });
+      }
+      for (const match of css.matchAll(/url\(\s*(["']?)([^"')]*?)\1\s*\)/gi)) {
+        refs.push({ from: name, kind: "url()", ref: match[2] });
+      }
+    } else {
+      const patterns = [
+        /^\s*import\s+(?:[\w*{}\s,$]+\s+from\s+)?(["'])([./][^"']*)\1/gm,
+        /^\s*export\s+[\w*{}\s,$]+\s+from\s+(["'])([./][^"']*)\1/gm,
+        /\bimport\(\s*(["'])([./][^"']*)\1\s*\)/g,
+      ];
+      for (const pattern of patterns) {
+        for (const match of text.matchAll(pattern)) refs.push({ from: name, kind: "module", ref: match[2] });
+      }
+    }
+  }
+  return refs;
+}
+
+/** Errors for package references that point outside the package, at nothing, or off the device. */
+export function checkReferences(entries, target) {
+  const errors = [];
+  for (const { from, kind, ref } of packageReferences(entries)) {
+    const value = ref.trim();
+    if (value === "" || value.startsWith("#") || /^(data|blob|about|mailto):/i.test(value)) continue;
+    if (/^([a-z][a-z\d+.-]*:)?\/\//i.test(value)) {
+      // Packaged pages may not load code, styles or fonts from anywhere else (CSP).
+      if (/^chrome-extension:|^moz-extension:/i.test(value)) continue;
+      errors.push(`${target}: ${from} loads a remote ${kind}: ${value}`);
+      continue;
+    }
+    let clean;
+    try {
+      clean = decodeURIComponent(value.replace(/[?#].*$/, ""));
+    } catch {
+      errors.push(`${target}: ${from} has a malformed reference: ${value}`);
+      continue;
+    }
+    const resolved = clean.startsWith("/")
+      ? path.posix.normalize(clean.slice(1))
+      : path.posix.normalize(path.posix.join(path.posix.dirname(from), clean));
+    if (resolved.startsWith("../") || resolved === "..") {
+      errors.push(`${target}: ${from} references ${value}, outside the package`);
+    } else if (!entries.has(resolved)) {
+      errors.push(`${target}: ${from} references a ${kind} that is not packaged: ${resolved}`);
+    }
+  }
+  return errors;
+}
+
 function checkManifestRules(manifest, target, errors, warnings) {
   if (manifest.manifest_version !== 3) fail(errors, `${target}: manifest_version must be 3`);
   for (const field of ["name", "version", "description"]) {
@@ -188,6 +288,8 @@ export function validatePackageBytes({ target, buffer, packageVersion: version, 
   for (const referenced of manifestPaths(manifest)) {
     if (!names.has(referenced)) fail(errors, `${target}: manifest references a file that is not packaged: ${referenced}`);
   }
+  errors.push(...checkFontLicenses(zip.entries, target));
+  errors.push(...checkReferences(zip.entries, target));
   for (const icon of declaredIcons(manifest)) {
     if (!names.has(icon.path)) {
       fail(errors, `${target}: ${icon.label} points at a missing file: ${icon.path}`);

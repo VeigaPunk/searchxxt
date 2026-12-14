@@ -1,6 +1,6 @@
 # Store submission kit — Search
 
-Version 0.1.1 · Last updated 2026-12-12 · Generated from `store/listing.json`.
+Version 0.2.0 · Last updated 2026-12-13 · Generated from `store/listing.json`.
 
 Edit `store/listing.json` and run `npm run listing` to regenerate this file. `npm run release` fails if the two drift apart.
 
@@ -22,7 +22,7 @@ Chrome and Edge read the short description from the package manifest `descriptio
 
 ## Full description (Chrome Web Store)
 
-Plain text, no HTML. Paste as-is. 2687 characters.
+Plain text, no HTML. Paste as-is. 2713 characters.
 
 ```text
 Search is a browser extension for asking a question and reading a cited answer without leaving the page you are on.
@@ -42,7 +42,7 @@ FEATURES
 - Context-menu search for plain page text; the entry appears only when the selection is at least as long as your minimum (9 characters by default).
 - Per-provider key check, masked key display, and a Remove button.
 - A Stop button for an answer that is still streaming.
-- Light and dark themes that follow your system setting.
+- Light and dark appearance: follow your system setting, or choose one in Options.
 - No account, no sign-in, no history, and no project server.
 
 BRING YOUR OWN API KEY
@@ -70,7 +70,7 @@ Search is an independent project. It is not affiliated with, endorsed by or spon
 
 ## Full description (Microsoft Edge Add-ons)
 
-Partner Center's description field requires 250–10,000 characters and rejects bare URLs and domains. This version is 2663 characters and contains no URL or domain.
+Partner Center's description field requires 250–10,000 characters and rejects bare URLs and domains. This version is 2689 characters and contains no URL or domain.
 
 ```text
 Search is a browser extension for asking a question and reading a cited answer without leaving the page you are on.
@@ -90,7 +90,7 @@ FEATURES
 - Context-menu search for plain page text; the entry appears only when the selection is at least as long as your minimum (9 characters by default).
 - Per-provider key check, masked key display, and a Remove button.
 - A Stop button for an answer that is still streaming.
-- Light and dark themes that follow your system setting.
+- Light and dark appearance: follow your system setting, or choose one in Options.
 - No account, no sign-in, no history, and no project server.
 
 BRING YOUR OWN API KEY
@@ -193,13 +193,13 @@ Public and reachable. Also used as the support and homepage values below.
 
 ## Images
 
-Produced deterministically by `npm run screenshots` (`node tools/capture-store.mjs`), which drives the real extension in Chromium and writes `store/screenshots/` and `store/promo/`. Every file is checked against its exact pixel size by the capture script and again by the package validator.
+Screenshots and promo tiles are produced by `npm run screenshots` (`node tools/capture-store.mjs`), which drives the real extension in Chromium and draws the marketing parts with the extension's own stylesheet and font (`tools/store-art.mjs`). Icons and the Edge logo are rendered deterministically by `npm run icons` from `store/brand/mark.svg`. Every file is checked against its exact pixel size by its generator and again by the package validator.
 
 | Role | Path | Pixels | Store | Caption / use |
 | --- | --- | --- | --- | --- |
 | Screenshot | `store/screenshots/options-light-1280x800.png` | 1280 × 800 | Chrome, Edge, AMO | Add your own API key for Exa, Parallel or Brave Search |
 | Screenshot | `store/screenshots/sidepanel-1280x800.png` | 1280 × 800 | Chrome, Edge, AMO | Streamed answers with numbered citations and sources |
-| Screenshot | `store/screenshots/options-dark-1280x800.png` | 1280 × 800 | Chrome, Edge, AMO | Light and dark themes follow your system setting |
+| Screenshot | `store/screenshots/options-dark-1280x800.png` | 1280 × 800 | Chrome, Edge, AMO | Light and dark appearance, following your system or your choice |
 | Small promo tile | `store/promo/small-tile-440x280.png` | 440 × 280 | Chrome, Edge | Promo tile |
 | Marquee / large tile | `store/promo/marquee-1400x560.png` | 1400 × 560 | Chrome, Edge | Marquee |
 | Edge logo | `store/promo/edge-logo-300x300.png` | 300 × 300 | Edge | Extension logo |
@@ -211,7 +211,7 @@ Produced deterministically by `npm run screenshots` (`node tools/capture-store.m
 | Manifest icon | `icons/icon96.png` | 96 × 96 | Package | `icons` entry 96 |
 | Manifest icon | `icons/icon128.png` | 128 × 128 | Package | `icons` entry 128 |
 
-Chrome's icon guidance: the 128 px store image should contain 96 px of artwork and 16 px of transparent padding per side. `icons/icon128.png` follows that and is the manifest's 128 px icon; `store/icon-master-128.png` is the full-bleed master used for the Edge and AMO icon upload and for deriving the smaller sizes.
+Chrome's icon guidance: the 128 px store image should contain 96 px of artwork and 16 px of transparent padding per side. `icons/icon128.png` follows that and is the manifest's 128 px icon; `store/icon-master-128.png` is the full-bleed 128 px icon used for the Edge and AMO icon upload. Every size is rendered from `store/brand/mark.svg`.
 
 ## Firefox AMO extra fields
 
@@ -223,7 +223,7 @@ Ask a question or highlight text and get a streamed answer with numbered citatio
 
 ### Description
 
-Plain text, no HTML. 2691 characters (addons-server limit 15,000).
+Plain text, no HTML. 2717 characters (addons-server limit 15,000).
 
 ```text
 Search is a Firefox extension for asking a question and reading a cited answer in the sidebar without leaving the page you are on.
@@ -243,7 +243,7 @@ FEATURES
 - Context-menu search for plain page text; the entry appears only when the selection is at least as long as your minimum (9 characters by default).
 - Per-provider key check, masked key display, and a Remove button.
 - A Stop button for an answer that is still streaming.
-- Light and dark themes that follow your system setting.
+- Light and dark appearance: follow your system setting, or choose one in Options.
 - No account, no sign-in, no history, and no project server.
 
 BRING YOUR OWN API KEY
@@ -314,8 +314,8 @@ Not required. The package contains readable, unbundled ES modules; no minifier, 
 
 | Field | Value |
 | --- | --- |
-| Version | 0.1.1 |
-| Last updated | 2026-12-12 |
+| Version | 0.2.0 |
+| Last updated | 2026-12-13 |
 | Manifest version | 3 |
 | Minimum Chrome version | 116 |
 | Firefox minimum | 140.0 (142.0 on Android, for data_collection_permissions) |
@@ -331,4 +331,4 @@ Not required. The package contains readable, unbundled ES modules; no minifier, 
 - [ ] Chrome Web Store: name, short description, detailed description, category, language, icon, 3 screenshots, small tile, marquee, privacy practices, permission justifications, remote code = No, data disclosures.
 - [ ] Microsoft Edge Add-ons: description with no URLs, category, logo 300×300, 3 screenshots, small and large promo tiles, search terms, privacy page, notes for certification.
 - [ ] Firefox AMO: summary, description, category, MIT license, 3 screenshots, reviewer notes, data collection declaration (authentication information, search terms, website content), gecko id `search@searchxxt`.
-- [ ] Version 0.1.1 is higher than every version already uploaded (Edge 0.1.0 is in review; it never shipped).
+- [ ] Version 0.2.0 is higher than every version already uploaded to each store (see `store/SUBMISSIONS.md`).

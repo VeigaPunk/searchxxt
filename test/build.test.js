@@ -47,6 +47,25 @@ test("build creates three loadable target trees without development files", asyn
       assert.ok(result.files.includes("src/sidepanel.html"));
       assert.ok(result.files.includes("icons/icon128.png"));
       assert.ok(!result.files.some((file) => /^(test|tools|store|node_modules|\.git|dist)\//.test(file)));
+
+      // The shared design system ships whole: the foundation, every bundled face and the
+      // font licence the OFL requires alongside them.
+      assert.ok(result.files.includes("src/ui/base.css"));
+      assert.ok(result.files.includes("src/ui/theme.js"));
+      assert.ok(result.files.includes("src/fonts/OFL.txt"));
+      for (const weight of ["Regular", "Italic", "Medium", "SemiBold", "Bold"]) {
+        assert.ok(result.files.includes(`src/fonts/JetBrainsMonoNLNerdFontMono-${weight}.woff2`), weight);
+      }
+      // Fonts ship as woff2 only, never as source formats, and nothing else sits beside them.
+      assert.deepEqual(
+        result.files.filter((file) => file.startsWith("src/fonts/") && !/\.woff2$|\/OFL\.txt$/.test(file)),
+        [],
+      );
+      // No stray top-level files or directories.
+      assert.deepEqual(
+        [...new Set(result.files.map((file) => file.split("/")[0]))].sort(),
+        ["LICENSE", "PRIVACY.md", "icons", "manifest.json", "src"],
+      );
       assert.ok(result.zipBytes > 1000);
       assert.match(result.sha256, /^[0-9a-f]{64}$/);
 

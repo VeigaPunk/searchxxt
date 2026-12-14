@@ -9,22 +9,27 @@
 // Exa stream and nothing leaves the machine. Settings are written through the real
 // service worker, then the real options page and the real side panel document are
 // captured. The side panel is photographed at a narrow width and placed, unmodified
-// except for placement, on a 1280x800 canvas; every final PNG is checked to be exactly
-// 1280x800 by reading its IHDR bytes. `OUT` overrides the store directory.
+// except for placement, on a 1280x800 canvas drawn by tools/store-art.mjs, which also
+// draws the promo tiles with the extension's own stylesheet and font; every final PNG is
+// checked against its exact size by reading its IHDR bytes. `OUT` overrides the store
+// directory. Icons and the Edge logo are not captured here: `npm run icons` renders them
+// from store/brand/mark.svg.
+//
+// The waits below read the pages through the stable hooks only (ids and classes listed
+// in the design contract), and accept either form where a hook's element type may change
+// (`#default-provider` as a <select> or a radio group; `#ask` disabled on an empty query).
 
 import { createServer as createHttpsServer } from "node:https";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { STREAM_WRITERS } from "./e2e/fixtures.mjs";
-import { padPng, resizePng } from "./png.mjs";
+import { loadPlaywright, renderStoreArt } from "./store-art.mjs";
 
 const REPO = path.resolve(import.meta.dirname, "..");
 const STORE = process.env.OUT ? path.resolve(process.env.OUT) : path.join(REPO, "store");
 const SCREENSHOTS = path.join(STORE, "screenshots");
 const PROMO = path.join(STORE, "promo");
-const ICONS = path.join(REPO, "icons");
 const SCRATCH = process.env.CAPTURE_SCRATCH ? path.resolve(process.env.CAPTURE_SCRATCH) : "/fast/scratch/searchxxt-release/capture";
 const PROFILE = path.join(SCRATCH, "profile");
 const TMP = process.env.TMPDIR ?? path.join(SCRATCH, "tmp");
@@ -56,21 +61,11 @@ const OUTPUTS = [
   path.join(SCREENSHOTS, "sidepanel-1280x800.png"),
 ];
 
-/** Store imagery beyond screenshots: promo tiles and the Edge logo. */
+/** Promo tiles drawn by tools/store-art.mjs. */
 const PROMO_OUTPUTS = [
   { file: path.join(PROMO, "small-tile-440x280.png"), width: 440, height: 280 },
   { file: path.join(PROMO, "marquee-1400x560.png"), width: 1400, height: 560 },
-  { file: path.join(PROMO, "edge-logo-300x300.png"), width: 300, height: 300 },
 ];
-
-async function loadPlaywright() {
-  try {
-    return await import("playwright");
-  } catch {
-    const globalRoot = execFileSync("npm", ["root", "-g"], { encoding: "utf8" }).trim();
-    return await import(pathToFileURL(path.join(globalRoot, "playwright", "index.mjs")).href);
-  }
-}
 
 /** Runs a fixture writer into a buffer, so the mock can answer with the whole stream. */
 async function fixtureBody(provider) {
@@ -171,222 +166,6 @@ function assertPng(file, width, height) {
   return bytes;
 }
 
-function compositionHtml(panelUrl, iconUrl) {
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<style>
-  * { box-sizing: border-box; }
-  html, body { width: ${WIDTH}px; height: ${HEIGHT}px; margin: 0; overflow: hidden; }
-  body {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 480px;
-    background:
-      radial-gradient(900px 620px at 10% -10%, #ffffff 0%, rgba(255, 255, 255, 0) 70%),
-      linear-gradient(162deg, #f8fafd 0%, #eef2f8 100%);
-    color: #17181c;
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    -webkit-font-smoothing: antialiased;
-  }
-  .copy { position: relative; padding: 0 32px 0 80px; display: flex; flex-direction: column; justify-content: center; }
-  .brand { display: flex; align-items: center; gap: 12px; }
-  .brand img { display: block; width: 36px; height: 36px; }
-  .brand span { font-size: 19px; font-weight: 600; letter-spacing: 0.01em; }
-  h1 {
-    margin: 44px 0 0;
-    max-width: 620px;
-    font-size: 42px;
-    line-height: 1.16;
-    font-weight: 680;
-    letter-spacing: -0.015em;
-  }
-  .lede {
-    margin: 18px 0 0;
-    max-width: 560px;
-    font-size: 18px;
-    line-height: 1.55;
-    color: #474d59;
-  }
-  ul { list-style: none; margin: 34px 0 0; padding: 0; display: grid; gap: 16px; max-width: 580px; }
-  li { position: relative; padding-left: 32px; font-size: 16px; line-height: 1.45; color: #2a2e37; }
-  li::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    top: 1px;
-    width: 19px;
-    height: 19px;
-    border-radius: 50%;
-    background: #1a5fb4;
-  }
-  li::after {
-    content: "";
-    position: absolute;
-    left: 5.5px;
-    top: 6px;
-    width: 8px;
-    height: 4px;
-    border-left: 2px solid #ffffff;
-    border-bottom: 2px solid #ffffff;
-    transform: rotate(-45deg);
-  }
-  .note { position: absolute; left: 80px; bottom: 48px; margin: 0; font-size: 13px; color: #6b7280; }
-  .stage {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    background: linear-gradient(180deg, #e9eef6 0%, #dfe7f2 100%);
-    border-left: 1px solid #d5dde9;
-  }
-  .stage img {
-    display: block;
-    width: ${PANEL_WIDTH}px;
-    height: ${PANEL_HEIGHT}px;
-    box-shadow: -22px 0 48px rgba(24, 32, 48, 0.15);
-  }
-</style>
-</head>
-<body>
-  <section class="copy">
-    <div class="brand"><img src="${iconUrl}" alt=""><span>Search</span></div>
-    <h1>Ask about what you&rsquo;re reading.</h1>
-    <p class="lede">Search streams an answer with numbered citations, right beside the page you&rsquo;re on.</p>
-    <ul>
-      <li>Highlight text and choose Search, or ask from the side panel.</li>
-      <li>Markdown answers render as they arrive, with citation pills.</li>
-      <li>Bring your own Exa, Parallel or Brave Search key.</li>
-    </ul>
-    <p class="note">API keys stay on your device; questions go straight to your provider.</p>
-  </section>
-  <section class="stage"><img src="${panelUrl}" alt="Search side panel showing an answer with citations and sources"></section>
-</body>
-</html>`;
-}
-
-/**
- * The app mark as vector: indigo rounded square, white ring and chat tail. It is
- * used only for the 300x300 Edge store logo, where upscaling the 128 px bitmap
- * would look soft; the geometry matches icons/icon128.png.
- */
-function brandMarkSvg(size) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 128 128" role="img" aria-label="Search">
-  <rect width="128" height="128" rx="28" fill="#4F46E5"/>
-  <circle cx="55.5" cy="55.5" r="26.5" fill="none" stroke="#ffffff" stroke-width="14"/>
-  <path d="M101 62h19v19z" fill="#ffffff"/>
-</svg>`;
-}
-
-const PROMO_FONT = `system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif`;
-
-/** 440x280 small promotional tile (Chrome and Edge). */
-function smallTileHtml(iconUrl) {
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><style>
-  * { box-sizing: border-box; }
-  html, body { width: 440px; height: 280px; margin: 0; overflow: hidden; }
-  body {
-    padding: 26px 28px 22px;
-    display: flex;
-    flex-direction: column;
-    background:
-      radial-gradient(380px 260px at 88% -10%, #ffffff 0%, rgba(255, 255, 255, 0) 70%),
-      linear-gradient(158deg, #f6f8fd 0%, #e8edf7 100%);
-    color: #17181c;
-    font-family: ${PROMO_FONT};
-    -webkit-font-smoothing: antialiased;
-  }
-  .brand { display: flex; align-items: center; gap: 10px; }
-  .brand img { display: block; width: 32px; height: 32px; }
-  .brand span { font-size: 17px; font-weight: 650; letter-spacing: 0.01em; }
-  h1 { margin: 22px 0 0; font-size: 31px; line-height: 1.12; font-weight: 700; letter-spacing: -0.015em; }
-  p { margin: 12px 0 0; max-width: 360px; font-size: 13.5px; line-height: 1.5; color: #47505e; }
-  footer {
-    margin-top: auto;
-    font-size: 11px;
-    letter-spacing: 0.02em;
-    color: #5b6472;
-  }
-  footer b { color: #3f4958; font-weight: 600; }
-</style></head>
-<body>
-  <div class="brand"><img src="${iconUrl}" alt=""><span>Search</span></div>
-  <h1>Cited answers,<br>beside the page.</h1>
-  <p>Ask a question or highlight text. The answer streams in with numbered citations and sources.</p>
-  <footer><b>Exa &middot; Parallel &middot; Brave</b> &nbsp;&middot;&nbsp; bring your own key</footer>
-</body></html>`;
-}
-
-/** 1400x560 marquee tile (Chrome) / large promotional tile (Edge). */
-function marqueeHtml(iconUrl, panelUrl) {
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><style>
-  * { box-sizing: border-box; }
-  html, body { width: 1400px; height: 560px; margin: 0; overflow: hidden; }
-  body {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 430px;
-    background:
-      radial-gradient(1000px 620px at 4% -20%, #ffffff 0%, rgba(255, 255, 255, 0) 68%),
-      linear-gradient(160deg, #f7f9fd 0%, #e6ecf6 100%);
-    color: #17181c;
-    font-family: ${PROMO_FONT};
-    -webkit-font-smoothing: antialiased;
-  }
-  .copy { position: relative; padding: 64px 24px 56px 92px; display: flex; flex-direction: column; }
-  .brand { display: flex; align-items: center; gap: 12px; }
-  .brand img { display: block; width: 38px; height: 38px; }
-  .brand span { font-size: 20px; font-weight: 650; letter-spacing: 0.01em; }
-  h1 { margin: 40px 0 0; font-size: 50px; line-height: 1.1; font-weight: 700; letter-spacing: -0.02em; }
-  .lede { margin: 20px 0 0; max-width: 660px; font-size: 18px; line-height: 1.55; color: #454e5c; }
-  ul { list-style: none; margin: 30px 0 0; padding: 0; display: grid; gap: 13px; }
-  li { position: relative; padding-left: 30px; font-size: 15.5px; line-height: 1.4; color: #2b313c; }
-  li::before {
-    content: ""; position: absolute; left: 0; top: 1px; width: 18px; height: 18px;
-    border-radius: 50%; background: #4f46e5;
-  }
-  li::after {
-    content: ""; position: absolute; left: 5px; top: 6px; width: 8px; height: 4px;
-    border-left: 2px solid #ffffff; border-bottom: 2px solid #ffffff; transform: rotate(-45deg);
-  }
-  .note { margin-top: auto; font-size: 13px; color: #6b7280; }
-  .stage {
-    display: flex; align-items: flex-start; justify-content: center;
-    overflow: hidden;
-    background: linear-gradient(180deg, #e2e9f4 0%, #d3ddec 100%);
-    border-left: 1px solid #ccd6e5;
-  }
-  .stage img {
-    display: block; width: 300px; height: 600px;
-    border-radius: 18px;
-    box-shadow: 0 26px 64px rgba(24, 32, 48, 0.22);
-  }
-</style></head>
-<body>
-  <section class="copy">
-    <div class="brand"><img src="${iconUrl}" alt=""><span>Search</span></div>
-    <h1>Ask about what<br>you&rsquo;re reading.</h1>
-    <p class="lede">Search streams a cited answer in the side panel, so you never lose the page you asked from.</p>
-    <ul>
-      <li>Ask in the panel, or highlight text and use the context menu.</li>
-      <li>Numbered citations and a source list with favicons.</li>
-      <li>Exa, Parallel or Brave Search &mdash; your own key, stored locally.</li>
-    </ul>
-    <p class="note">No account, no project server, no history.</p>
-  </section>
-  <section class="stage"><img src="${panelUrl}" alt="Search side panel with a cited answer"></section>
-</body></html>`;
-}
-
-/** 300x300 Edge store logo, rendered from the vector mark with transparency. */
-function edgeLogoHtml() {
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><style>
-  html, body { width: 300px; height: 300px; margin: 0; background: transparent; }
-  svg { display: block; width: 300px; height: 300px; }
-</style></head><body>${brandMarkSvg(300)}</body></html>`;
-}
-
 const { chromium } = await loadPlaywright();
 mkdirSync(SCREENSHOTS, { recursive: true });
 mkdirSync(PROMO, { recursive: true });
@@ -456,12 +235,22 @@ try {
       (preview) => !preview.hidden && preview.textContent.includes("\u2022\u2022\u2022\u2022"),
     ).length === 3,
   );
-  await options.waitForFunction(() =>
-    document.querySelectorAll(".provider-card .key-preview").length === 3 &&
-    document.querySelector("#default-provider")?.value === "exa" &&
-    document.querySelector("#min-selection-length")?.value === "9" &&
-    document.querySelector("#setup-guide")?.hidden === true,
-  );
+  await options.waitForFunction(() => {
+    // #default-provider is a <select> or a group of radios (native or role="radio").
+    const group = document.querySelector("#default-provider");
+    const chosen =
+      group?.tagName === "SELECT"
+        ? group.value
+        : (group?.querySelector('input[type="radio"]:checked')?.value ??
+          group?.querySelector('[role="radio"][aria-checked="true"]')?.dataset.provider ??
+          null);
+    return (
+      document.querySelectorAll(".provider-card .key-preview").length === 3 &&
+      chosen === "exa" &&
+      document.querySelector("#min-selection-length")?.value === "9" &&
+      document.querySelector("#setup-guide")?.hidden === true
+    );
+  });
   await settle(options);
   await options.bringToFront();
   const lightShot = OUTPUTS[0];
@@ -499,9 +288,17 @@ try {
     { timeout: 15000 },
   );
   await panel.waitForFunction(() => document.querySelectorAll("#answer .citation").length >= 2);
-  await panel.waitForFunction(() => document.querySelectorAll("#sources li").length === 2);
+  // Two distinct source links, whatever element each source is drawn with.
   await panel.waitForFunction(
-    () => document.querySelector("#stop")?.hidden === true && document.querySelector("#ask")?.disabled === false,
+    () => new Set([...document.querySelectorAll('#sources a[href^="http"]')].map((link) => link.href)).size === 2,
+  );
+  // Finished: Stop is gone from its slot (it may share it with #ask, which may stay
+  // disabled because the composer is empty after sending).
+  await panel.waitForFunction(
+    () => {
+      const stop = document.querySelector("#stop");
+      return !stop || stop.hidden || getComputedStyle(stop).display === "none";
+    },
     null,
     { timeout: 15000 },
   );
@@ -513,7 +310,7 @@ try {
   const panelText = await panel.evaluate(() => ({
     question: document.querySelector("#question")?.textContent ?? "",
     citations: document.querySelectorAll("#answer .citation").length,
-    sources: document.querySelectorAll("#sources li").length,
+    sources: new Set([...document.querySelectorAll('#sources a[href^="http"]')].map((link) => link.href)).size,
     provider: document.querySelector("#provider")?.textContent ?? "",
     sourcesBottom: document.querySelector("#sources-section")?.getBoundingClientRect().bottom ?? null,
     emptyHidden: document.querySelector("#empty-state")?.hidden || getComputedStyle(document.querySelector("#empty-state")).display === "none",
@@ -531,89 +328,17 @@ try {
   assertPng(RAW_PANEL, PANEL_WIDTH, PANEL_HEIGHT);
   await panel.close();
 
-  // ------------------------------------------------------------- composition
-  const imageUrl = (file) => `data:image/png;base64,${readFileSync(file).toString("base64")}`;
-  const canvas = await context.newPage();
-  await canvas.setViewportSize({ width: WIDTH, height: HEIGHT });
-  await canvas.emulateMedia({ colorScheme: "light" });
-  await canvas.setContent(
-    compositionHtml(imageUrl(RAW_PANEL), imageUrl(path.join(STORE, "icon-master-128.png"))),
-    { waitUntil: "load" },
-  );
-  await canvas.waitForFunction((width) => {
-    const image = document.querySelector(".stage img");
-    return Boolean(image) && image.complete && image.naturalWidth === width && image.naturalHeight === 800;
-  }, PANEL_WIDTH);
-  await settle(canvas);
-  await canvas.bringToFront();
-  const sidepanelShot = OUTPUTS[2];
-  await canvas.screenshot({ path: sidepanelShot, scale: "css" });
-  await canvas.close();
-  console.log("captured the composed side panel canvas");
-
-  // ------------------------------------------------------------- icon sizes
-  // Store and manifest icons are derived from the 128 px master, so every size
-  // is the same artwork. 16 and 48 already ship in the repository untouched.
-  const iconMaster = readFileSync(path.join(STORE, "icon-master-128.png"));
-  for (const size of [32, 96]) {
-    const file = path.join(ICONS, `icon${size}.png`);
-    writeFileSync(file, resizePng(iconMaster, size));
-    assertPng(file, size, size);
-  }
-  // Chrome asks for 96 px of artwork inside the 128 px store icon, with 16 px
-  // of transparent padding per side. The other manifest sizes stay full-bleed.
-  const icon = path.join(ICONS, "icon128.png");
-  writeFileSync(icon, padPng(resizePng(iconMaster, 96), 128));
-  assertPng(icon, 128, 128);
-
-  // ------------------------------------------------------------- promo assets
-  const iconUrl = imageUrl(path.join(STORE, "icon-master-128.png"));
-  const renderPromo = async ({ width, height, html, file, omitBackground = false, waitFor }) => {
-    const page = await context.newPage();
-    await page.setViewportSize({ width, height });
-    await page.emulateMedia({ colorScheme: "light" });
-    await page.setContent(html, { waitUntil: "load" });
-    if (waitFor) await page.waitForFunction(waitFor);
-    await settle(page);
-    await page.bringToFront();
-    await page.screenshot({ path: file, scale: "css", omitBackground });
-    await page.close();
-    assertPng(file, width, height);
-  };
-
-  await renderPromo({
-    width: 440,
-    height: 280,
-    html: smallTileHtml(iconUrl),
-    file: PROMO_OUTPUTS[0].file,
-    waitFor: () => [...document.images].every((image) => image.complete && image.naturalWidth > 0),
-  });
-  console.log("captured the 440x280 small promotional tile");
-
-  await renderPromo({
-    width: 1400,
-    height: 560,
-    html: marqueeHtml(iconUrl, imageUrl(RAW_PANEL)),
-    file: PROMO_OUTPUTS[1].file,
-    waitFor: () => [...document.images].every((image) => image.complete && image.naturalWidth > 0),
-  });
-  console.log("captured the 1400x560 marquee");
-
-  await renderPromo({
-    width: 300,
-    height: 300,
-    html: edgeLogoHtml(),
-    file: PROMO_OUTPUTS[2].file,
-    omitBackground: true,
-  });
-  console.log("captured the 300x300 Edge logo");
+  // ------------------------------------------------------- composition and promo
+  // The side panel composition, the small tile and the marquee, in the design system.
+  await renderStoreArt(context, { storeDir: STORE, panelPng: RAW_PANEL, panelWidth: PANEL_WIDTH });
+  console.log("drew the side panel composition and the promo tiles");
 
   // ------------------------------------------------------------- verification
   const sizes = OUTPUTS.map((file) => assertPng(file, WIDTH, HEIGHT));
   for (let index = 0; index < OUTPUTS.length; index += 1) {
     if (sizes[index] <= 20_000) throw new Error(`${OUTPUTS[index]} is only ${sizes[index]} bytes`);
   }
-  const promoMinBytes = [8_000, 20_000, 2_000];
+  const promoMinBytes = [8_000, 20_000];
   for (let index = 0; index < PROMO_OUTPUTS.length; index += 1) {
     const { file, width, height } = PROMO_OUTPUTS[index];
     assertPng(file, width, height);

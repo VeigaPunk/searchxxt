@@ -1,7 +1,7 @@
 {
   "name": "searchxxt",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.2.0",
   "type": "module",
   "description": "Search browser extension for Chrome, Edge and Firefox: ask a question or highlight text, get a streamed answer with numbered citations.",
   "scripts": {
@@ -13,7 +13,9 @@
     "listing": "node tools/store-listing.mjs --write",
     "publish": "node tools/publish.mjs",
     "e2e": "xvfb-run -a -s \"-screen 0 1600x1000x24\" node tools/e2e/verify.mjs",
-    "screenshots": "node tools/capture-store.mjs"
+    "screenshots": "node tools/capture-store.mjs",
+    "icons": "node tools/icons.mjs",
+    "store-art": "node tools/store-art.mjs"
   },
   "engines": {
     "node": ">=20"

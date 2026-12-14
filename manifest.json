@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Search — cited answers",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Ask a question or highlight text to get a streamed answer with numbered citations from Exa, Parallel or Brave, using your own key.",
   "minimum_chrome_version": "116",
   "permissions": ["storage", "contextMenus", "sidePanel"],

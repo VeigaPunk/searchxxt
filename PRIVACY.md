@@ -2,7 +2,7 @@
 
 **Effective date:** 2026-12-12
 
-**Last updated:** 2026-12-12
+**Last updated:** 2026-12-13
 
 Search is a browser extension that lets you ask a question, or search text you have highlighted on a page, and read a streamed answer with numbered citations and a source list in the side panel (the sidebar in Firefox). This policy explains, in plain English, what the extension keeps, what it sends, and what it never does.
 
@@ -20,6 +20,10 @@ Search stores one settings record in `chrome.storage.local`, a storage area that
 - **API keys.** One key for each provider you configure: Exa, Parallel or Brave Search. A key is saved only after you press **Check** and the provider accepts it.
 - **Default provider.** The one provider your questions are sent to.
 - **Minimum selection length.** The shortest highlighted text that offers the context-menu entry. The default is 9 characters.
+
+Separately, Search remembers one display preference:
+
+- **Appearance.** Whether the extension's pages follow your system's light or dark setting, or always use Light or Dark. It is kept in the extension pages' own storage (`localStorage` for the extension's origin) on this device, it holds nothing but that choice, and it is never sent anywhere.
 
 This information is not synced to an account or to any cloud service, and the extension has no account system. The extension restricts storage access to its own trusted contexts (`TRUSTED_CONTEXTS`), so the content script that runs on web pages cannot read your keys or settings.
 
@@ -79,7 +83,7 @@ No data is sold. Apart from the request to the provider you selected and the fav
 
 ## No remote code
 
-All HTML, CSS and JavaScript is shipped inside the extension package. The extension does not use `eval`, `new Function`, remote script tags, remotely hosted modules or WebAssembly, and it does not download code at runtime. Provider responses are treated as data (text and URLs), never as executable code.
+All HTML, CSS, fonts and JavaScript are shipped inside the extension package. The extension does not use `eval`, `new Function`, remote script tags, remotely hosted modules or WebAssembly, and it does not download code at runtime. Provider responses are treated as data (text and URLs), never as executable code.
 
 ## Third-party providers
 
