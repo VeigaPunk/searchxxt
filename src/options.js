@@ -17,8 +17,8 @@ import { sanitizeDetail } from "./lib/errors.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-/** How long the page-level save message stays on screen. */
-const SAVE_STATUS_MS = { success: 3200, error: 8000 };
+/** How long a success message stays before it fades; errors stay until the next action. */
+const SUCCESS_FADE_MS = 4000;
 
 /** Asks password managers to leave the API key fields alone. */
 const PASSWORD_MANAGER_OPT_OUT = {
@@ -64,6 +64,32 @@ export function minLengthOutcome(raw) {
   return { value: whole, tone: "success", message: "Saved." };
 }
 
+/**
+ * Which stepper buttons are at an edge for the field text [raw]. Text that is not a
+ * number disables neither: a step then starts from the saved value.
+ */
+export function stepperEdges(raw) {
+  const text = String(raw ?? "").trim();
+  const value = text === "" ? Number.NaN : Number(text);
+  if (!Number.isFinite(value)) return { down: false, up: false };
+  return { down: value <= MIN_SELECTION_FLOOR, up: value >= MIN_SELECTION_CEILING };
+}
+
+/**
+ * [settings] without the key for provider [id]. Removing the default's key hands the
+ * default to the next provider that still has a key, so searches keep working; removing
+ * the last key leaves no default.
+ */
+export function withoutKey(settings, id) {
+  const keys = { ...settings.keys };
+  delete keys[id];
+  const defaultProvider =
+    settings.defaultProvider === id
+      ? (configuredProviders({ keys })[0] ?? null)
+      : settings.defaultProvider;
+  return { keys, defaultProvider, minSelectionLength: settings.minSelectionLength };
+}
+
 let store = null;
 
 /** Canonical stored settings; null until the first load finishes. */
@@ -76,13 +102,16 @@ const elements = {
   minLengthStatus: null,
   steppers: [],
   saveStatus: null,
+  loadError: null,
   setupGuide: null,
   setupLinks: null,
+  setupAsk: null,
   themeInputs: [],
+  appearanceHelp: null,
   version: null,
 };
 
-/** Provider id -> the row's elements and transient check state. */
+/** Provider id -> the row's elements and transient state. */
 const rows = new Map();
 
 /** Provider id -> the default-provider tile's elements. */
@@ -90,8 +119,6 @@ const tiles = new Map();
 
 /** Serializes writes so a slow check cannot overwrite a newer change. */
 let writeQueue = Promise.resolve();
-
-let saveStatusTimer = 0;
 
 globalThis.document?.addEventListener("DOMContentLoaded", () => {
   store = createSettingsStore(api.storage.local);
@@ -102,12 +129,16 @@ globalThis.document?.addEventListener("DOMContentLoaded", () => {
   elements.minLengthStatus = document.getElementById("min-selection-status");
   elements.steppers = [...document.querySelectorAll(".stepper-button")];
   elements.saveStatus = document.getElementById("save-status");
+  elements.loadError = document.getElementById("load-error");
   elements.setupGuide = document.getElementById("setup-guide");
   elements.setupLinks = document.getElementById("setup-provider-links");
+  elements.setupAsk = document.getElementById("setup-step-ask");
   elements.themeInputs = [...document.querySelectorAll('input[name="theme"]')];
+  elements.appearanceHelp = document.getElementById("appearance-help");
   elements.version = document.getElementById("version");
 
   paintSetupLinks();
+  paintSurfaceWording();
   paintVersion();
   for (const id of PROVIDER_IDS) {
     rows.set(id, createProviderRow(id));
@@ -153,7 +184,7 @@ async function loadSettings() {
   try {
     settings = await store.load();
   } catch {
-    showSaveStatus("Settings could not be loaded. Reload the page.", "error");
+    elements.loadError.hidden = false;
     return;
   }
   paintAll();
@@ -199,17 +230,33 @@ const ICONS = {
   spinner: [["circle", { class: "spinner-track", cx: "8", cy: "8", r: "5.6" }], "M8 2.4a5.6 5.6 0 0 1 5.6 5.6"],
 };
 
-function externalLink(href, text, className) {
+function hiddenWords(text) {
+  const span = document.createElement("span");
+  span.className = "visually-hidden";
+  span.textContent = text;
+  return span;
+}
+
+/** A link that opens in a new tab; its accessible name starts with the visible words. */
+function externalLink(href, text, { className, hiddenSuffix = "" } = {}) {
   const link = document.createElement("a");
   link.href = href;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
   if (className) link.className = className;
-  link.textContent = text;
+  link.append(document.createTextNode(text), hiddenWords(`${hiddenSuffix} (opens in a new tab)`));
   return link;
 }
 
-/** Static "get a key" links, built from the contract so the URLs never drift. */
+function button(className, text) {
+  const node = document.createElement("button");
+  node.type = "button";
+  node.className = className;
+  node.textContent = text;
+  return node;
+}
+
+/** Static key page links, built from the contract so the URLs never drift. */
 function paintSetupLinks() {
   const fragment = document.createDocumentFragment();
   PROVIDER_IDS.forEach((id, index) => {
@@ -220,6 +267,20 @@ function paintSetupLinks() {
     fragment.append(externalLink(PROVIDERS[id].apiKeysUrl, PROVIDERS[id].label));
   });
   elements.setupLinks.replaceChildren(fragment);
+}
+
+/**
+ * Names the place answers appear the way this browser does: the side panel (Chrome,
+ * Edge), the sidebar (Firefox desktop) or neither (Firefox for Android opens a tab).
+ */
+function paintSurfaceWording() {
+  const surface = api?.hasSidePanel ? "side panel" : api?.hasSidebar ? "sidebar" : null;
+  const menu = api?.hasMenus ? "highlight text on a page and choose Search from the context menu" : null;
+  elements.appearanceHelp.textContent = surface
+    ? `Applies to the ${surface} and this page.`
+    : "Applies to every Search page.";
+  const open = surface ? `Open the ${surface}` : "Open Search from the browser's extensions menu";
+  elements.setupAsk.textContent = menu ? `${open}, or ${menu}.` : `${open}.`;
 }
 
 function paintVersion() {
@@ -233,6 +294,13 @@ function paintSetupGuide() {
 }
 
 // ------------------------------------------------------------------ provider rows
+//
+// A row is in one of three states:
+//   empty      no key saved: the field is open, "Get a key" trails the name.
+//   saved      the key is saved: only "API key ••••1234", with Replace and Remove.
+//   replacing  a saved key is being replaced: the field is open, with Cancel.
+// Trailing actions are attached only while their state shows them, so the first button
+// in an empty row is always "Check and save".
 
 function createProviderRow(id) {
   const provider = PROVIDERS[id];
@@ -242,7 +310,6 @@ function createProviderRow(id) {
   card.dataset.providerId = id;
   card.setAttribute("aria-labelledby", `provider-${id}-name`);
 
-  // Head: monogram, name and state, and the key page link.
   const head = document.createElement("div");
   head.className = "provider-head";
 
@@ -262,10 +329,7 @@ function createProviderRow(id) {
   const defaultBadge = document.createElement("span");
   defaultBadge.className = "default-badge";
   defaultBadge.hidden = true;
-  const defaultWords = document.createElement("span");
-  defaultWords.className = "visually-hidden";
-  defaultWords.textContent = ", default provider";
-  defaultBadge.append(svgIcon("default-check", ICONS.check), defaultWords);
+  defaultBadge.append(svgIcon("default-check", ICONS.check), hiddenWords(", default provider"));
   name.append(nameText, defaultBadge);
 
   const state = document.createElement("p");
@@ -276,30 +340,38 @@ function createProviderRow(id) {
   preview.hidden = true;
   const empty = document.createElement("span");
   empty.className = "provider-empty";
-  empty.textContent = "No key yet";
+  empty.textContent = "No API key yet";
   state.append(preview, empty);
 
   identity.append(name, state);
 
-  const keyLink = externalLink(provider.apiKeysUrl, "Get a key", "btn btn-text btn-sm provider-link");
-  keyLink.setAttribute("aria-label", `Get a ${provider.label} API key (opens in a new tab)`);
+  const actions = document.createElement("div");
+  actions.className = "provider-actions";
+
+  const keyLink = externalLink(provider.apiKeysUrl, "Get a key", {
+    className: "btn btn-text btn-sm provider-link",
+    hiddenSuffix: ` for ${provider.label}`,
+  });
   keyLink.append(svgIcon("", ICONS.external));
+  const replace = button("btn btn-text btn-sm key-replace", "Replace");
+  replace.setAttribute("aria-describedby", name.id);
+  const remove = button("btn btn-text btn-sm is-danger key-remove", "Remove");
+  remove.setAttribute("aria-describedby", name.id);
+  const cancel = button("btn btn-text btn-sm key-cancel", "Cancel");
+  cancel.setAttribute("aria-describedby", name.id);
 
-  head.append(mark, identity, keyLink);
+  head.append(mark, identity, actions);
 
-  // Body: the key field, its actions and its status line.
+  // Body: the key field and its one action.
   const body = document.createElement("div");
   body.className = "provider-body";
 
   const label = document.createElement("label");
   label.className = "field-label";
   label.htmlFor = `provider-${id}-key`;
-  const labelName = document.createElement("span");
-  labelName.className = "visually-hidden";
-  labelName.textContent = ` for ${provider.label}`;
   const labelWords = document.createElement("span");
   labelWords.textContent = "API key";
-  label.append(labelWords, labelName);
+  label.append(labelWords, hiddenWords(` for ${provider.label}`));
 
   const entry = document.createElement("div");
   entry.className = "key-entry";
@@ -321,41 +393,34 @@ function createProviderRow(id) {
   input.setAttribute("aria-describedby", `provider-${id}-state provider-${id}-status`);
 
   const reveal = document.createElement("label");
-  reveal.className = "key-reveal";
-  reveal.title = "Show key";
+  reveal.className = "key-reveal focus-inset";
+  reveal.title = "Show API key";
   const revealToggle = document.createElement("input");
   revealToggle.type = "checkbox";
   revealToggle.className = "key-reveal-toggle";
   revealToggle.setAttribute("aria-controls", input.id);
-  const revealWords = document.createElement("span");
-  revealWords.className = "visually-hidden";
-  revealWords.textContent = `Show ${provider.label} key`;
-  reveal.append(revealToggle, svgIcon("icon-eye", ICONS.eye), svgIcon("icon-eye-off", ICONS.eyeOff), revealWords);
+  reveal.append(
+    revealToggle,
+    svgIcon("icon-eye", ICONS.eye),
+    svgIcon("icon-eye-off", ICONS.eyeOff),
+    hiddenWords(`Show ${provider.label} API key`),
+  );
 
   field.append(input, reveal);
 
-  const actions = document.createElement("div");
-  actions.className = "key-actions";
-
   const check = document.createElement("button");
   check.type = "button";
-  check.className = "btn btn-accent key-check";
+  check.className = "btn btn-outline key-check";
   const checkSpinner = svgIcon("spinner", ICONS.spinner);
   checkSpinner.setAttribute("hidden", "");
   const checkWords = document.createElement("span");
   checkWords.textContent = "Check and save";
   check.append(checkSpinner, checkWords);
 
-  const remove = document.createElement("button");
-  remove.type = "button";
-  remove.className = "btn btn-text is-danger key-remove";
-  remove.textContent = "Remove";
-  remove.hidden = true;
+  entry.append(field, check);
+  body.append(label, entry);
 
-  actions.append(check, remove);
-  entry.append(field, actions);
-
-  // Inline confirmation before a stored key is deleted.
+  // Inline confirmation before a saved key is deleted.
   const confirm = document.createElement("div");
   confirm.className = "remove-confirm";
   confirm.setAttribute("role", "group");
@@ -364,17 +429,11 @@ function createProviderRow(id) {
   const confirmText = document.createElement("p");
   confirmText.className = "remove-confirm-text";
   confirmText.id = `provider-${id}-confirm`;
-  confirmText.textContent = `Remove the saved ${provider.label} key? Searches with ${provider.label} stop until you add a key again.`;
+  confirmText.textContent = `Remove the saved ${provider.label} API key? Searches with ${provider.label} stop until you add one again.`;
   const confirmActions = document.createElement("div");
   confirmActions.className = "remove-confirm-actions";
-  const confirmRemove = document.createElement("button");
-  confirmRemove.type = "button";
-  confirmRemove.className = "btn btn-text is-danger";
-  confirmRemove.textContent = "Remove key";
-  const confirmCancel = document.createElement("button");
-  confirmCancel.type = "button";
-  confirmCancel.className = "btn btn-text";
-  confirmCancel.textContent = "Cancel";
+  const confirmCancel = button("btn btn-text btn-sm", "Cancel");
+  const confirmRemove = button("btn btn-text btn-sm is-danger", "Remove key");
   confirmActions.append(confirmCancel, confirmRemove);
   confirm.append(confirmText, confirmActions);
 
@@ -384,8 +443,7 @@ function createProviderRow(id) {
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
 
-  body.append(label, entry, confirm, status);
-  card.append(head, body);
+  card.append(head, body, confirm, status);
   elements.rows.append(card);
 
   const row = {
@@ -395,21 +453,29 @@ function createProviderRow(id) {
     defaultBadge,
     preview,
     empty,
+    actions,
+    keyLink,
+    replace,
+    remove,
+    cancel,
+    body,
     labelWords,
     input,
     reveal,
     revealToggle,
     check,
     checkSpinner,
-    checkWords,
-    remove,
     confirm,
     confirmCancel,
     status,
+    state: null,
+    replacing: false,
     busy: false,
   };
 
   check.addEventListener("click", () => void handleCheck(row));
+  replace.addEventListener("click", () => openReplace(row));
+  cancel.addEventListener("click", () => closeReplace(row));
   remove.addEventListener("click", () => openRemoveConfirm(row));
   confirmCancel.addEventListener("click", () => closeRemoveConfirm(row, true));
   confirmRemove.addEventListener("click", () => void handleRemove(row));
@@ -420,11 +486,16 @@ function createProviderRow(id) {
   input.addEventListener("input", () => {
     input.removeAttribute("aria-invalid");
     if (row.status.classList.contains("is-error")) setStatus(row.status, "", "");
+    paintCheck(row);
   });
   input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" && !event.isComposing) {
+    if (event.isComposing) return;
+    if (event.key === "Enter") {
       event.preventDefault();
       void handleCheck(row);
+    } else if (event.key === "Escape" && row.replacing && !row.busy) {
+      event.preventDefault();
+      closeReplace(row);
     }
   });
 
@@ -434,24 +505,50 @@ function createProviderRow(id) {
 function paintRow(id) {
   const row = rows.get(id);
   const storedKey = settings.keys[id];
+  if (!storedKey) row.replacing = false;
+  const state = !storedKey ? "empty" : row.replacing ? "replacing" : "saved";
   const isDefault = settings.defaultProvider === id;
+
   row.card.dataset.configured = storedKey ? "true" : "false";
+  row.card.dataset.state = state;
   row.mark.classList.toggle("is-active", isDefault);
   row.defaultBadge.hidden = !isDefault;
   row.preview.textContent = storedKey ? `API key ${keyPreview(storedKey)}` : "";
   row.preview.hidden = !storedKey;
   row.empty.hidden = Boolean(storedKey);
-  row.labelWords.textContent = storedKey ? "Replace key" : "API key";
-  row.input.placeholder = storedKey ? "Paste a new key" : "Paste API key";
-  row.remove.hidden = !storedKey;
-  if (!storedKey) row.confirm.hidden = true;
+  row.body.hidden = state === "saved";
+  row.labelWords.textContent = state === "replacing" ? "New API key" : "API key";
+  row.input.placeholder = "Paste API key";
+  if (state !== "saved") row.confirm.hidden = true;
+
+  // Re-attach the trailing actions only when the state changes, so a focused action
+  // survives a repaint.
+  if (row.state !== state) {
+    const focused = row.actions.contains(document.activeElement);
+    const next = {
+      empty: [row.keyLink],
+      saved: [row.replace, row.remove],
+      replacing: [row.keyLink, row.cancel],
+    }[state];
+    row.actions.replaceChildren(...next);
+    row.state = state;
+    if (focused) (state === "saved" ? row.replace : row.input).focus();
+  }
+
   setBusy(row, row.busy);
+}
+
+/** Outline while the field is empty; the accent action only once there is a key to check. */
+function paintCheck(row) {
+  const ready = row.busy || row.input.value.trim() !== "";
+  row.check.classList.toggle("btn-accent", ready);
+  row.check.classList.toggle("btn-outline", !ready);
 }
 
 function setRevealed(row, revealed) {
   row.revealToggle.checked = revealed;
   row.input.type = revealed ? "text" : "password";
-  row.reveal.title = revealed ? "Hide key" : "Show key";
+  row.reveal.title = revealed ? "Hide API key" : "Show API key";
 }
 
 function setBusy(row, busy) {
@@ -460,18 +557,36 @@ function setBusy(row, busy) {
   const stored = Boolean(settings?.keys[row.id]);
   row.check.setAttribute("aria-disabled", String(busy));
   row.remove.setAttribute("aria-disabled", String(busy || !stored));
+  row.cancel.setAttribute("aria-disabled", String(busy));
   row.input.readOnly = busy;
   row.checkSpinner.toggleAttribute("hidden", !busy);
-  if (busy) {
-    // Keep the button's width while its words change.
-    row.check.style.minWidth = `${row.check.getBoundingClientRect().width}px`;
-    row.checkWords.textContent = "Checking…";
-    row.card.setAttribute("aria-busy", "true");
-  } else {
-    row.check.style.minWidth = "";
-    row.checkWords.textContent = "Check and save";
-    row.card.removeAttribute("aria-busy");
-  }
+  if (busy) row.card.setAttribute("aria-busy", "true");
+  else row.card.removeAttribute("aria-busy");
+  paintCheck(row);
+}
+
+function clearEntry(row) {
+  row.input.value = "";
+  row.input.removeAttribute("aria-invalid");
+  setRevealed(row, false);
+}
+
+function openReplace(row) {
+  if (!settings || row.busy || !settings.keys[row.id]) return;
+  row.confirm.hidden = true;
+  row.replacing = true;
+  setStatus(row.status, "", "");
+  paintRow(row.id);
+  row.input.focus();
+}
+
+function closeReplace(row) {
+  if (row.busy) return;
+  row.replacing = false;
+  clearEntry(row);
+  setStatus(row.status, "", "");
+  paintRow(row.id);
+  row.replace.focus();
 }
 
 function openRemoveConfirm(row) {
@@ -482,7 +597,7 @@ function openRemoveConfirm(row) {
 
 function closeRemoveConfirm(row, restoreFocus) {
   row.confirm.hidden = true;
-  if (restoreFocus && !row.remove.hidden) row.remove.focus();
+  if (restoreFocus && row.remove.isConnected) row.remove.focus();
 }
 
 // ------------------------------------------------------------------ default provider
@@ -525,6 +640,8 @@ function createDefaultTile(id) {
 }
 
 function paintDefaultProvider() {
+  const group = elements.defaultProvider;
+  const hadFocus = group.contains(document.activeElement);
   for (const id of PROVIDER_IDS) {
     const { tile, input, mark, note } = tiles.get(id);
     const configured = Boolean(settings.keys[id]);
@@ -534,7 +651,16 @@ function paintDefaultProvider() {
     tile.classList.toggle("is-selected", chosen);
     tile.classList.toggle("is-disabled", !configured);
     mark.classList.toggle("is-active", chosen);
-    note.textContent = configured ? (chosen ? "Default" : "") : "No key yet";
+    note.textContent = configured ? (chosen ? "Default" : "") : "No API key yet";
+  }
+  // A tile that lost its key can no longer hold focus; keep focus in the group.
+  // Chromium keeps a just-disabled element as activeElement until its next focus fixup.
+  const active = document.activeElement;
+  if (hadFocus && (!group.contains(active) || active.disabled)) {
+    const enabled = [...group.querySelectorAll(".tile-input:not(:disabled)")];
+    const next = enabled.find((input) => input.checked) ?? enabled[0];
+    if (next) next.focus();
+    else elements.rows.querySelector(".provider-body:not([hidden]) .key-input")?.focus();
   }
 }
 
@@ -547,14 +673,10 @@ function paintMinLength() {
 }
 
 function paintSteppers() {
-  const value = Number(elements.minLength.value);
-  for (const button of elements.steppers) {
-    const step = Number(button.dataset.step);
-    const atEdge =
-      Number.isFinite(value) &&
-      elements.minLength.value !== "" &&
-      (step < 0 ? value <= MIN_SELECTION_FLOOR : value >= MIN_SELECTION_CEILING);
-    button.setAttribute("aria-disabled", String(!settings || atEdge));
+  const edges = stepperEdges(elements.minLength.value);
+  for (const stepper of elements.steppers) {
+    const atEdge = Number(stepper.dataset.step) < 0 ? edges.down : edges.up;
+    stepper.setAttribute("aria-disabled", String(!settings || atEdge));
   }
 }
 
@@ -611,7 +733,15 @@ function wireTheme() {
 
 // ------------------------------------------------------------------ status lines
 
+const fadeTimers = new WeakMap();
+
+/**
+ * Writes a status line: a glyph plus words. A success fades after a while (its line stays
+ * reserved); an error stays until the next action replaces it.
+ */
 function setStatus(node, message, tone) {
+  clearTimeout(fadeTimers.get(node));
+  node.classList.remove("is-faded");
   node.classList.toggle("is-success", tone === "success");
   node.classList.toggle("is-error", tone === "error");
   if (!message) {
@@ -620,22 +750,24 @@ function setStatus(node, message, tone) {
   }
   const text = document.createElement("span");
   text.className = "status-text";
-  text.textContent = message;
+  if (Array.isArray(message)) {
+    // [always shown, dropped visually on narrow rows but still read out]
+    const more = document.createElement("span");
+    more.className = "status-more";
+    more.textContent = ` ${message[1]}`;
+    text.append(document.createTextNode(message[0]), more);
+  } else {
+    text.textContent = message;
+  }
   if (tone === "success") node.replaceChildren(svgIcon("status-icon", ICONS.check), text);
   else if (tone === "error") node.replaceChildren(svgIcon("status-icon", ICONS.alert), text);
   else node.replaceChildren(text);
-}
-
-/** The page-level message for changes that have no row of their own. */
-function showSaveStatus(message, tone) {
-  const node = elements.saveStatus;
-  clearTimeout(saveStatusTimer);
-  setStatus(node, message, tone);
-  node.classList.add("is-visible");
-  saveStatusTimer = setTimeout(() => {
-    node.classList.remove("is-visible");
-    saveStatusTimer = setTimeout(() => setStatus(node, "", ""), 400);
-  }, SAVE_STATUS_MS[tone] ?? SAVE_STATUS_MS.success);
+  if (tone === "success" && node.dataset.fade !== undefined) {
+    fadeTimers.set(
+      node,
+      setTimeout(() => node.classList.add("is-faded"), SUCCESS_FADE_MS),
+    );
+  }
 }
 
 // ------------------------------------------------------------------ writes
@@ -661,26 +793,27 @@ async function handleCheck(row) {
     return;
   }
 
-  closeRemoveConfirm(row, false);
   setBusy(row, true);
-  setStatus(row.status, `Checking the key with ${label}…`, "");
+  setStatus(row.status, `Checking the API key with ${label}…`, "");
 
   try {
     await providerModule(row.id).checkKey({ apiKey });
   } catch (error) {
     setBusy(row, false);
     row.input.setAttribute("aria-invalid", "true");
-    // A provider's SearchError is already sanitized and key-free; an unexpected
-    // exception is not, so only that path needs the key redacted.
-    const message =
-      error instanceof SearchError
-        ? sanitizeDetail(error.message, { max: 400 })
-        : sanitizeDetail(error?.message, { max: 400, secrets: [apiKey] });
-    setStatus(
-      row.status,
-      `${message || "The check failed. Check your connection and try again."} Nothing was saved.`,
-      "error",
-    );
+    let first;
+    if (error instanceof SearchError && error.kind === "unauthorized") {
+      first = `${label} didn't accept your API key.`;
+    } else {
+      // A provider's SearchError is already sanitized and key-free; an unexpected
+      // exception is not, so only that path needs the key redacted.
+      first =
+        (error instanceof SearchError
+          ? sanitizeDetail(error.message, { max: 400 })
+          : sanitizeDetail(error?.message, { max: 400, secrets: [apiKey] })) ||
+        "The check failed. Check your connection and try again.";
+    }
+    setStatus(row.status, [first, "Nothing was saved."], "error");
     return;
   }
 
@@ -692,16 +825,17 @@ async function handleCheck(row) {
     }));
   } catch {
     setBusy(row, false);
-    setStatus(row.status, "The key works, but it could not be saved. Try again.", "error");
+    setStatus(row.status, "The API key works, but it could not be saved. Try again.", "error");
     return;
   }
 
+  const hadFocus = row.card.contains(document.activeElement);
   row.busy = false;
-  row.input.value = "";
-  row.input.removeAttribute("aria-invalid");
-  setRevealed(row, false);
+  row.replacing = false;
+  clearEntry(row);
   paintAll();
-  setStatus(row.status, `${label} key works. Saved.`, "success");
+  if (hadFocus) row.replace.focus();
+  setStatus(row.status, `${label} API key works. Saved.`, "success");
 }
 
 async function handleRemove(row) {
@@ -712,35 +846,25 @@ async function handleRemove(row) {
   setStatus(row.status, "", "");
 
   try {
-    await updateSettings((current) => {
-      const keys = { ...current.keys };
-      delete keys[row.id];
-      // Removing the default's key hands the default to the next provider with a key,
-      // so searches keep working.
-      const defaultProvider =
-        current.defaultProvider === row.id
-          ? (configuredProviders({ keys })[0] ?? null)
-          : current.defaultProvider;
-      return { keys, defaultProvider, minSelectionLength: current.minSelectionLength };
-    });
+    await updateSettings((current) => withoutKey(current, row.id));
   } catch {
     setBusy(row, false);
-    setStatus(row.status, "The key could not be removed. Try again.", "error");
+    setStatus(row.status, "The API key could not be removed. Try again.", "error");
     return;
   }
 
   row.busy = false;
   row.confirm.hidden = true;
   paintAll();
-  // The Remove button is gone now; the field is the natural next stop.
+  // Remove is gone now; the open field is the natural next stop.
   row.input.focus();
   const label = PROVIDERS[row.id].label;
   const handedTo = previousDefault === row.id ? settings.defaultProvider : null;
   setStatus(
     row.status,
     handedTo
-      ? `${label} key removed. ${PROVIDERS[handedTo].label} is now the default provider.`
-      : `${label} key removed.`,
+      ? `${label} API key removed. ${PROVIDERS[handedTo].label} is now the default.`
+      : `${label} API key removed.`,
     "success",
   );
 }
@@ -754,9 +878,9 @@ async function handleDefaultChange(id) {
       defaultProvider: id,
       minSelectionLength: current.minSelectionLength,
     }));
-    showSaveStatus(`Default provider saved: ${PROVIDERS[id].label}.`, "success");
+    setStatus(elements.saveStatus, `Default provider saved: ${PROVIDERS[id].label}.`, "success");
   } catch {
-    showSaveStatus("The default provider could not be saved. Try again.", "error");
+    setStatus(elements.saveStatus, "The default provider could not be saved. Try again.", "error");
   }
 
   paintAll();

@@ -22,6 +22,7 @@
       </span>
       <h1 class="page-title">Settings</h1>
       <p class="page-lede">Highlight text or ask a question, and get an answer with numbered citations from Exa, Parallel or Brave Search.</p>
+      <p id="load-error" class="notice load-error" role="alert" hidden>Settings could not be loaded. Reload the page.</p>
     </header>
 
     <section id="setup-guide" class="section" aria-labelledby="setup-heading" hidden>
@@ -45,7 +46,7 @@
           <span class="step-number" aria-hidden="true">3</span>
           <div class="step-body">
             <p class="step-title">Ask</p>
-            <p class="step-text">Open the side panel, or highlight text on a page and choose Search from the context menu.</p>
+            <p id="setup-step-ask" class="step-text">Open the side panel, or highlight text on a page and choose Search from the context menu.</p>
           </div>
         </li>
       </ol>
@@ -54,13 +55,14 @@
     <section class="section" aria-labelledby="providers-heading">
       <h2 id="providers-heading" class="eyebrow section-label">Providers</h2>
       <div id="provider-rows" class="card provider-list"></div>
-      <p class="field-help section-help">Keys are stored only in this browser and are sent only to the provider they belong to.</p>
+      <p class="field-help section-help">API keys are stored only in this browser and are sent only to the provider they belong to.</p>
     </section>
 
     <section class="section" aria-labelledby="default-heading">
       <h2 id="default-heading" class="eyebrow section-label">Default provider</h2>
       <div id="default-provider" class="provider-tiles" role="radiogroup" aria-labelledby="default-heading" aria-describedby="default-help"></div>
-      <p id="default-help" class="field-help section-help">New searches and the context menu use this provider. Only providers with a saved key can be chosen.</p>
+      <p id="save-status" class="status section-status" data-fade role="status" aria-live="polite"></p>
+      <p id="default-help" class="field-help section-help">New searches and the context menu use this provider. Only providers with a saved API key can be chosen.</p>
     </section>
 
     <section class="section" aria-labelledby="selection-heading">
@@ -75,7 +77,7 @@
             <button type="button" class="btn btn-icon stepper-button" data-step="-1" aria-label="Decrease minimum selection length" aria-controls="min-selection-length">
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9"/></svg>
             </button>
-            <input id="min-selection-length" class="input stepper-input" type="number" inputmode="numeric" min="1" max="5000" step="1" value="9" autocomplete="off" aria-describedby="min-selection-help min-selection-status">
+            <input id="min-selection-length" class="input stepper-input focus-inset" type="number" inputmode="numeric" min="1" max="5000" step="1" value="9" autocomplete="off" aria-describedby="min-selection-help min-selection-status">
             <button type="button" class="btn btn-icon stepper-button" data-step="1" aria-label="Increase minimum selection length" aria-controls="min-selection-length">
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8 3.5v9"/></svg>
             </button>
@@ -89,34 +91,36 @@
       <h2 id="appearance-heading" class="eyebrow section-label">Appearance</h2>
       <div class="card setting-card">
         <div id="theme-choice" class="segmented" role="radiogroup" aria-labelledby="appearance-heading">
-          <label class="segment">
+          <label class="segment focus-inset">
             <input class="segment-input" type="radio" name="theme" value="system">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.6"/><path class="icon-fill" d="M8 2.4a5.6 5.6 0 0 1 0 11.2z"/></svg>
+            <svg class="seg-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.4 8.4l3 3 6.2-6.8"/></svg>
+            <svg class="seg-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.6"/><path class="icon-fill" d="M8 2.4a5.6 5.6 0 0 1 0 11.2z"/></svg>
             <span>System</span>
           </label>
-          <label class="segment">
+          <label class="segment focus-inset">
             <input class="segment-input" type="radio" name="theme" value="light">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.6v1.4M8 13v1.4M1.6 8h1.4M13 8h1.4M3.5 3.5l1 1M11.5 11.5l1 1M3.5 12.5l1-1M11.5 4.5l1-1"/></svg>
+            <svg class="seg-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.4 8.4l3 3 6.2-6.8"/></svg>
+            <svg class="seg-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.6v1.4M8 13v1.4M1.6 8h1.4M13 8h1.4M3.5 3.5l1 1M11.5 11.5l1 1M3.5 12.5l1-1M11.5 4.5l1-1"/></svg>
             <span>Light</span>
           </label>
-          <label class="segment">
+          <label class="segment focus-inset">
             <input class="segment-input" type="radio" name="theme" value="dark">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.4 9.9A5.8 5.8 0 0 1 6.1 2.6a5.8 5.8 0 1 0 7.3 7.3z"/></svg>
+            <svg class="seg-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.4 8.4l3 3 6.2-6.8"/></svg>
+            <svg class="seg-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.4 9.9A5.8 5.8 0 0 1 6.1 2.6a5.8 5.8 0 1 0 7.3 7.3z"/></svg>
             <span>Dark</span>
           </label>
         </div>
       </div>
-      <p class="field-help section-help">Applies to the side panel and this page.</p>
+      <p id="appearance-help" class="field-help section-help">Applies to the side panel and this page.</p>
     </section>
 
     <footer class="page-footer">
-      <a href="../PRIVACY.md" target="_blank" rel="noopener noreferrer">Privacy policy</a>
-      <a href="../LICENSE" target="_blank" rel="noopener noreferrer">License</a>
-      <a href="fonts/OFL.txt" target="_blank" rel="noopener noreferrer">Font license</a>
+      <a href="../PRIVACY.md" target="_blank" rel="noopener noreferrer">Privacy policy<span class="visually-hidden"> (opens in a new tab)</span></a>
+      <a href="../LICENSE" target="_blank" rel="noopener noreferrer">License<span class="visually-hidden"> (opens in a new tab)</span></a>
+      <a href="fonts/OFL.txt" target="_blank" rel="noopener noreferrer">Font license<span class="visually-hidden"> (opens in a new tab)</span></a>
       <span id="version" class="footer-version"></span>
     </footer>
   </main>
 
-  <p id="save-status" class="status save-status" role="status" aria-live="polite"></p>
 </body>
 </html>
