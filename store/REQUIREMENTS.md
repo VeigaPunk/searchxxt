@@ -91,13 +91,13 @@ Uploads never publish by themselves: Chrome needs `:publish`, Edge needs `POST .
 
 | Output | Generator | Validated by |
 | --- | --- | --- |
-| `store/screenshots/*.png` (3 × 1280×800) | `npm run screenshots` | exact pixel size in `capture-store.mjs`, again in `validate-packages.mjs` |
-| `store/promo/small-tile-440x280.png` | `npm run screenshots` | exact pixel size |
+| `store/screenshots/*.png` (3 × 1280×800) | `npm run screenshots` (side panel composition drawn by `tools/store-art.mjs`) | exact pixel size in `capture-store.mjs`, again in `validate-packages.mjs` |
+| `store/promo/small-tile-440x280.png` | `npm run screenshots`, or `npm run store-art` alone | exact pixel size |
 | `store/promo/marquee-1400x560.png` | `npm run screenshots` | exact pixel size |
-| `store/promo/edge-logo-300x300.png` | `npm run screenshots` | exact pixel size |
-| `icons/icon128.png` (96 px artwork in 128 px) | `npm run screenshots` | exact pixel size |
-| `icons/icon{16,32,48,96}.png` (full-bleed) | `npm run screenshots` (32/96 derived from the full-bleed master) | declared sizes in the package validator |
-| `store/icon-master-128.png` (full-bleed master) | `npm run screenshots` copies it forward; used for the Edge/AMO icon upload | exact pixel size |
+| `store/promo/edge-logo-300x300.png` | `npm run icons` from `store/brand/mark.svg` | exact pixel size; `npm test` fails on drift from the source |
+| `icons/icon128.png` (96 px artwork in 128 px) | `npm run icons` from `store/brand/mark.svg` | exact pixel size; `npm test` fails on drift |
+| `icons/icon{16,32,48,96}.png` (full-bleed; 16 px fitted to the pixel grid) | `npm run icons` from `store/brand/mark.svg` | declared sizes in the package validator; `npm test` fails on drift |
+| `store/icon-master-128.png` (full-bleed) | `npm run icons` from `store/brand/mark.svg`; used for the Edge/AMO icon upload | exact pixel size; `npm test` fails on drift |
 | `store/listing.md` | `npm run listing` from `store/listing.json` | `npm run release` fails on drift |
 | `dist/submission/<store>/` | `npm run release` | `tools/validate-packages.mjs` |
 

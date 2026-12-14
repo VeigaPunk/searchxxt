@@ -7,6 +7,24 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-13
+
+### Added
+
+- An Appearance setting in Options: System, Light or Dark. System follows your computer's setting; a change applies to every open Search page at once and is kept on this device only.
+- The JetBrains Mono NL Nerd Font Mono typeface is bundled with the extension under the SIL Open Font License 1.1; its licence ships in `src/fonts/OFL.txt`. No font is loaded from the network.
+- `npm run icons` renders every icon and the Edge logo from one source, `store/brand/mark.svg`, and `npm test` fails when a committed icon drifts from it.
+- The package validator refuses a package whose fonts ship without `OFL.txt`, whose stylesheets point at a font or file that is not packaged, whose pages or modules load a script, stylesheet or module that is not packaged, or that loads any of these from the network.
+
+### Changed
+
+- A new look shared with the Search app for Android: the same colours, type, spacing and controls, in light and dark.
+- The question box is docked at the bottom of the side panel. Enter sends; Shift+Enter starts a new line.
+- The default provider is chosen from tiles in Options.
+- A new icon: the Search app's mark, a white lens on a blue disc, at every size; the 16 px toolbar icon is fitted to the pixel grid so it stays sharp.
+- The store tiles and the side panel screenshot are drawn with the extension's own stylesheet and font.
+- Version 0.2.0.
+
 ## [0.1.1] - 2026-12-12
 
 ### Added

@@ -622,13 +622,13 @@ Public and reachable. Also used as the support and homepage values below.
 
 ## Images
 
-Produced deterministically by \`npm run screenshots\` (\`node tools/capture-store.mjs\`), which drives the real extension in Chromium and writes \`store/screenshots/\` and \`store/promo/\`. Every file is checked against its exact pixel size by the capture script and again by the package validator.
+Screenshots and promo tiles are produced by \`npm run screenshots\` (\`node tools/capture-store.mjs\`), which drives the real extension in Chromium and draws the marketing parts with the extension's own stylesheet and font (\`tools/store-art.mjs\`). Icons and the Edge logo are rendered deterministically by \`npm run icons\` from \`store/brand/mark.svg\`. Every file is checked against its exact pixel size by its generator and again by the package validator.
 
 | Role | Path | Pixels | Store | Caption / use |
 | --- | --- | --- | --- | --- |
 ${assetRows}
 
-Chrome's icon guidance: the 128 px store image should contain 96 px of artwork and 16 px of transparent padding per side. \`icons/icon128.png\` follows that and is the manifest's 128 px icon; \`store/icon-master-128.png\` is the full-bleed master used for the Edge and AMO icon upload and for deriving the smaller sizes.
+Chrome's icon guidance: the 128 px store image should contain 96 px of artwork and 16 px of transparent padding per side. \`icons/icon128.png\` follows that and is the manifest's 128 px icon; \`store/icon-master-128.png\` is the full-bleed 128 px icon used for the Edge and AMO icon upload. Every size is rendered from \`store/brand/mark.svg\`.
 
 ## Firefox AMO extra fields
 
@@ -697,7 +697,7 @@ Not required. The package contains readable, unbundled ES modules; no minifier, 
 - [ ] Chrome Web Store: name, short description, detailed description, category, language, icon, 3 screenshots, small tile, marquee, privacy practices, permission justifications, remote code = No, data disclosures.
 - [ ] Microsoft Edge Add-ons: description with no URLs, category, logo 300×300, 3 screenshots, small and large promo tiles, search terms, privacy page, notes for certification.
 - [ ] Firefox AMO: summary, description, category, MIT license, 3 screenshots, reviewer notes, data collection declaration (authentication information, search terms, website content), gecko id \`search@searchxxt\`.
-- [ ] Version ${listing.version} is higher than every version already uploaded (Edge 0.1.0 is in review; it never shipped).
+- [ ] Version ${listing.version} is higher than every version already uploaded to each store (see \`store/SUBMISSIONS.md\`).
 `;
 }
 
