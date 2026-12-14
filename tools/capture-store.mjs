@@ -8,23 +8,22 @@
 // mapped to a local HTTPS stand-in, so the side panel's answer comes from the recorded
 // Exa stream and nothing leaves the machine. Settings are written through the real
 // service worker, then the real options page and the real side panel document are
-// captured. The side panel is photographed at a narrow width and placed, unmodified
-// except for placement, on a 1280x800 canvas drawn by tools/store-art.mjs, which also
+// captured. The pages are photographed at the width they are shown at and placed,
+// unmodified except for placement, on 1280x800 canvases drawn by tools/store-art.mjs, which also
 // draws the promo tiles with the extension's own stylesheet and font; every final PNG is
 // checked against its exact size by reading its IHDR bytes. `OUT` overrides the store
 // directory. Icons and the Edge logo are not captured here: `npm run icons` renders them
 // from store/brand/mark.svg.
 //
 // The waits below read the pages through the stable hooks only (ids and classes listed
-// in the design contract), and accept either form where a hook's element type may change
-// (`#default-provider` as a <select> or a radio group; `#ask` disabled on an empty query).
+// in the design contract).
 
 import { createServer as createHttpsServer } from "node:https";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { STREAM_WRITERS } from "./e2e/fixtures.mjs";
-import { loadPlaywright, renderStoreArt } from "./store-art.mjs";
+import { OPTIONS_FRAME, loadPlaywright, renderStoreArt } from "./store-art.mjs";
 
 const REPO = path.resolve(import.meta.dirname, "..");
 const STORE = process.env.OUT ? path.resolve(process.env.OUT) : path.join(REPO, "store");
@@ -39,6 +38,8 @@ const HEIGHT = 800;
 const PANEL_WIDTH = Number(process.env.PANEL_WIDTH ?? 400);
 const PANEL_HEIGHT = 800;
 const RAW_PANEL = path.join(SCRATCH, `sidepanel-raw-${PANEL_WIDTH}x${PANEL_HEIGHT}.png`);
+const RAW_OPTIONS_LIGHT = path.join(SCRATCH, "options-raw-light.png");
+const RAW_OPTIONS_DARK = path.join(SCRATCH, "options-raw-dark.png");
 if (!Number.isInteger(PANEL_WIDTH) || PANEL_WIDTH < 320 || PANEL_WIDTH > 800) {
   throw new Error("PANEL_WIDTH must be an integer between 320 and 800");
 }
@@ -225,8 +226,9 @@ try {
 
   // ------------------------------------------------------------- options, light
   const options = await context.newPage();
-  await options.setViewportSize({ width: WIDTH, height: HEIGHT });
-  await options.emulateMedia({ colorScheme: "light" });
+  // The page at the width it is shown at in the screenshot frame.
+  await options.setViewportSize({ width: OPTIONS_FRAME.width, height: OPTIONS_FRAME.height });
+  await options.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   await options.goto(`chrome-extension://${extensionId}/src/options.html`);
   await options.waitForSelector(".provider-card");
   await options.waitForFunction(() => document.querySelectorAll(".provider-card").length === 3);
@@ -236,47 +238,52 @@ try {
     ).length === 3,
   );
   await options.waitForFunction(() => {
-    // #default-provider is a <select> or a group of radios (native or role="radio").
-    const group = document.querySelector("#default-provider");
-    const chosen =
-      group?.tagName === "SELECT"
-        ? group.value
-        : (group?.querySelector('input[type="radio"]:checked')?.value ??
-          group?.querySelector('[role="radio"][aria-checked="true"]')?.dataset.provider ??
-          null);
     return (
       document.querySelectorAll(".provider-card .key-preview").length === 3 &&
-      chosen === "exa" &&
+      document.querySelector("#default-provider input:checked")?.value === "exa" &&
       document.querySelector("#min-selection-length")?.value === "9" &&
       document.querySelector("#setup-guide")?.hidden === true
     );
   });
   await settle(options);
   await options.bringToFront();
-  const lightShot = OUTPUTS[0];
-  await options.screenshot({ path: lightShot, scale: "css" });
+  // Light: the top of the page, providers first, exactly as it opens.
+  await options.screenshot({
+    path: RAW_OPTIONS_LIGHT,
+    scale: "css",
+    clip: { x: 0, y: 0, width: OPTIONS_FRAME.width, height: OPTIONS_FRAME.height },
+  });
+  assertPng(RAW_OPTIONS_LIGHT, OPTIONS_FRAME.width, OPTIONS_FRAME.height);
   console.log("captured options, light");
 
   // ------------------------------------------------------------- options, dark
-  const lightBackground = await options.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  await options.emulateMedia({ colorScheme: "dark" });
-  await options.waitForFunction(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
-  await options.waitForFunction(
-    (previous) => getComputedStyle(document.body).backgroundColor !== previous,
-    lightBackground,
-  );
+  // Dark is chosen the way a user does it, in the page's own Appearance control, and the
+  // capture starts at the default provider so the tiles, selection and appearance show.
+  await options.locator('#theme-choice input[name="theme"][value="dark"]').check();
+  await options.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+  // A tall window, so the page background runs on below the footer as it would on a screen.
+  await options.setViewportSize({ width: OPTIONS_FRAME.width, height: OPTIONS_FRAME.height * 3 });
   await settle(options);
-  const darkShot = OUTPUTS[1];
-  await options.screenshot({ path: darkShot, scale: "css" });
+  const darkTop = await options.evaluate(() => {
+    const section = document.querySelector("#default-provider").closest("section");
+    return Math.max(0, Math.floor(section.getBoundingClientRect().top + window.scrollY) - 32);
+  });
+  await options.screenshot({
+    path: RAW_OPTIONS_DARK,
+    scale: "css",
+    clip: { x: 0, y: darkTop, width: OPTIONS_FRAME.width, height: OPTIONS_FRAME.height },
+  });
+  assertPng(RAW_OPTIONS_DARK, OPTIONS_FRAME.width, OPTIONS_FRAME.height);
   console.log("captured options, dark");
-  await options.emulateMedia({ colorScheme: "light" });
-  await options.waitForFunction(() => !window.matchMedia("(prefers-color-scheme: dark)").matches);
+  // Back to System, so the panel capture follows the emulated light scheme.
+  await options.locator('#theme-choice input[name="theme"][value="system"]').check();
+  await options.waitForFunction(() => document.documentElement.dataset.theme === undefined);
   await options.close();
 
   // ------------------------------------------------------------- side panel
   const panel = await context.newPage();
   await panel.setViewportSize({ width: PANEL_WIDTH, height: PANEL_HEIGHT });
-  await panel.emulateMedia({ colorScheme: "light" });
+  await panel.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   panel.on("pageerror", (error) => console.log("panel pageerror:", error.message));
   await panel.goto(`chrome-extension://${extensionId}/src/sidepanel.html`);
   await panel.waitForFunction(() => document.querySelector("#query")?.disabled === false);
@@ -330,8 +337,14 @@ try {
 
   // ------------------------------------------------------- composition and promo
   // The side panel composition, the small tile and the marquee, in the design system.
-  await renderStoreArt(context, { storeDir: STORE, panelPng: RAW_PANEL, panelWidth: PANEL_WIDTH });
-  console.log("drew the side panel composition and the promo tiles");
+  await renderStoreArt(context, {
+    storeDir: STORE,
+    panelPng: RAW_PANEL,
+    panelWidth: PANEL_WIDTH,
+    optionsLightPng: RAW_OPTIONS_LIGHT,
+    optionsDarkPng: RAW_OPTIONS_DARK,
+  });
+  console.log("drew the three screenshots and the promo tiles");
 
   // ------------------------------------------------------------- verification
   const sizes = OUTPUTS.map((file) => assertPng(file, WIDTH, HEIGHT));

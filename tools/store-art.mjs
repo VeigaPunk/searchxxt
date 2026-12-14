@@ -4,8 +4,9 @@
 //   TMPDIR=/fast/scratch/<lane>/tmp node tools/store-art.mjs [--panel raw-panel.png] [--out store]
 //
 // Renders the 440x280 small tile always, and the 1400x560 marquee and the 1280x800 side panel
-// composition when a raw side panel capture is given (tools/capture-store.mjs makes one from the
-// real extension and calls renderStoreArt itself). The 300x300 Edge logo is not drawn here; it is
+// composition when a raw side panel capture is given. tools/capture-store.mjs captures the real
+// panel and options page and calls renderStoreArt itself, which also composes the two 1280x800
+// options screenshots (light, and dark chosen in the page). The 300x300 Edge logo is not drawn here; it is
 // rendered from store/brand/mark.svg by tools/icons.mjs like every other icon.
 //
 // Every template links the real src/ui/base.css and the bundled JetBrains Mono NL Nerd Font
@@ -29,7 +30,12 @@ export const ART = {
   smallTile: { file: "promo/small-tile-440x280.png", width: 440, height: 280 },
   marquee: { file: "promo/marquee-1400x560.png", width: 1400, height: 560 },
   sidepanel: { file: "screenshots/sidepanel-1280x800.png", width: 1280, height: 800 },
+  optionsLight: { file: "screenshots/options-light-1280x800.png", width: 1280, height: 800 },
+  optionsDark: { file: "screenshots/options-dark-1280x800.png", width: 1280, height: 800 },
 };
+
+/** Width of the options page capture placed in the options screenshots, and its visible height. */
+export const OPTIONS_FRAME = { width: 640, height: 752 };
 
 /** The lock-up from src/ui/base.css: the mark and the lowercase name. */
 const WORDMARK = `<span class="wordmark"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true">
@@ -184,6 +190,71 @@ export function sidepanelCompositionHtml(panelWidth) {
   });
 }
 
+const OPTIONS_COPY = {
+  light: {
+    heading: "Your key, your provider.",
+    lede: "Add a key for Exa, Parallel or Brave Search. Search checks it with the provider, then keeps it in this browser.",
+    points: [
+      "A key is saved only after the provider accepts it.",
+      "Keys are sent only to the provider they belong to.",
+      "Choose the default provider for new searches and the menu.",
+    ],
+  },
+  dark: {
+    heading: "Light, dark, or your system\u2019s setting.",
+    lede: "Choose the appearance in Settings. The side panel follows at once.",
+    points: [
+      "System, Light or Dark, kept on this device.",
+      "Set how much text a highlight needs before Search is offered.",
+      "The same type and colours as the Search app.",
+    ],
+  },
+};
+
+/**
+ * 1280x800 store screenshot: listing copy beside the real options page. The page capture sits
+ * in a hairline frame on a sunken stage and runs off the bottom edge, like a window.
+ */
+export function optionsCompositionHtml(theme) {
+  const { width, height } = ART.optionsLight;
+  const copy = OPTIONS_COPY[theme];
+  return page({
+    width,
+    height,
+    css: `
+      body { display: grid; grid-template-columns: minmax(0, 1fr) ${OPTIONS_FRAME.width + 96}px; }
+      .copy {
+        display: flex; flex-direction: column; justify-content: center; gap: var(--s-8);
+        padding: 0 var(--s-10) 0 72px;
+      }
+      .wordmark { font-size: 40px; }
+      h1 { font-size: var(--fs-display); line-height: var(--lh-display); font-weight: 500; }
+      .lede { margin-top: var(--s-3); font-size: var(--fs-title); line-height: var(--lh-title); }
+      .points { font-size: var(--fs-body-lg); line-height: var(--lh-body-lg); }
+      .stage { position: relative; overflow: hidden; border-left: 1px solid var(--border); background: var(--surface-sunken); }
+      .frame {
+        position: absolute; top: var(--s-12); left: var(--s-12); width: ${OPTIONS_FRAME.width + 2}px;
+        border: 1px solid var(--border); border-bottom: 0; border-radius: var(--r-md) var(--r-md) 0 0;
+        overflow: hidden; background: var(--bg);
+      }
+      .frame img { display: block; width: ${OPTIONS_FRAME.width}px; height: ${OPTIONS_FRAME.height}px; }
+    `,
+    body: `
+      <section class="copy">
+        ${WORDMARK}
+        <div>
+          <h1>${copy.heading}</h1>
+          <p class="lede muted">${copy.lede}</p>
+        </div>
+        <ol class="points">
+          ${copy.points.map((text, index) => `<li><span class="citation">${index + 1}</span><span>${text}</span></li>`).join("\n          ")}
+        </ol>
+      </section>
+      <section class="stage"><div class="frame"><img src="/options.png" alt="Search settings page"></div></section>
+    `,
+  });
+}
+
 const CONTENT_TYPES = {
   ".css": "text/css; charset=utf-8",
   ".woff2": "font/woff2",
@@ -193,16 +264,17 @@ const CONTENT_TYPES = {
 
 /**
  * Renders one template to an exact-size PNG in a new page of [context]. `/ui/…` and `/fonts/…`
- * are answered from src/, `/panel.png` from [panelPng]; nothing reaches the network.
+ * are answered from src/, other paths from [images] (`{ "/panel.png": file }`); nothing reaches
+ * the network.
  */
-export async function renderArt(context, { html, width, height, file, panelPng = null, colorScheme = "light" }) {
+export async function renderArt(context, { html, width, height, file, images = {}, colorScheme = "light" }) {
   const page = await context.newPage();
   try {
     await page.route(`${ORIGIN}/**`, async (route) => {
       const { pathname } = new URL(route.request().url());
       let body = null;
       if (pathname === "/index.html") body = Buffer.from(html, "utf8");
-      else if (pathname === "/panel.png" && panelPng) body = readFileSync(panelPng);
+      else if (Object.hasOwn(images, pathname)) body = readFileSync(images[pathname]);
       else if (/^\/(ui|fonts)\/[\w.-]+$/.test(pathname) && existsSync(path.join(SRC, pathname))) {
         body = readFileSync(path.join(SRC, pathname));
       }
@@ -244,19 +316,35 @@ export async function renderArt(context, { html, width, height, file, panelPng =
 }
 
 /**
- * Draws the marketing images into [storeDir]. Without [panelPng] only the small tile is drawn.
- * Returns the files written.
+ * Draws the marketing images into [storeDir]: the small tile always, the marquee and side panel
+ * composition with [panelPng], and each options composition with its raw capture
+ * ([optionsLightPng], [optionsDarkPng], OPTIONS_FRAME sized). Returns the files written.
  */
-export async function renderStoreArt(context, { storeDir, panelPng = null, panelWidth = 400 }) {
+export async function renderStoreArt(
+  context,
+  { storeDir, panelPng = null, panelWidth = 400, optionsLightPng = null, optionsDarkPng = null },
+) {
   const jobs = [{ ...ART.smallTile, html: smallTileHtml() }];
   if (panelPng) {
-    jobs.push({ ...ART.marquee, html: marqueeHtml() });
-    jobs.push({ ...ART.sidepanel, html: sidepanelCompositionHtml(panelWidth) });
+    const images = { "/panel.png": panelPng };
+    jobs.push({ ...ART.marquee, html: marqueeHtml(), images });
+    jobs.push({ ...ART.sidepanel, html: sidepanelCompositionHtml(panelWidth), images });
+  }
+  if (optionsLightPng) {
+    jobs.push({ ...ART.optionsLight, html: optionsCompositionHtml("light"), images: { "/options.png": optionsLightPng } });
+  }
+  if (optionsDarkPng) {
+    jobs.push({
+      ...ART.optionsDark,
+      html: optionsCompositionHtml("dark"),
+      images: { "/options.png": optionsDarkPng },
+      colorScheme: "dark",
+    });
   }
   const written = [];
   for (const job of jobs) {
     const file = path.join(storeDir, job.file);
-    await renderArt(context, { ...job, file, panelPng });
+    await renderArt(context, { ...job, file });
     console.log(`${file}  ${job.width}x${job.height}`);
     written.push(file);
   }
