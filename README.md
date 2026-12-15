@@ -1,5 +1,7 @@
 # Search
 
+**Latest release:** [github.com/VeigaPunk/searchxxt/releases/latest](https://github.com/VeigaPunk/searchxxt/releases/latest) — chrome.zip · edge.zip · firefox.zip
+
 Search is a Manifest V3 browser extension that answers a question with a streamed Markdown answer in the side panel, with numbered `[n]` citations and a source list. Ask in the panel, or highlight text on a page and use the context menu; the question is sent to the one provider you configured — Exa, Parallel or Brave Search — and the answer renders as it arrives.
 
 ![Search side panel](store/screenshots/sidepanel-1280x800.png)
