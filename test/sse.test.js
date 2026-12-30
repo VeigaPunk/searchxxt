@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { SearchError } from "../src/lib/contract.js";
 import { SseReader, TextChunkDecoder, readSse } from "../src/lib/sse.js";
 
 function collect(...chunks) {
@@ -118,4 +119,67 @@ test("readSse reads a Response body delivered in chunks", async () => {
   await readSse(response, (payload) => payloads.push(payload));
 
   assert.deepEqual(payloads, ["first", "second"]);
+});
+
+test("accepts a single-line event larger than 256 KB, as Parallel's final snapshot needs", () => {
+  const text = "a".repeat(600_000);
+  const { payloads } = collect(`data: ${JSON.stringify({ text })}\n\n`);
+  assert.equal(payloads.length, 1);
+  assert.equal(JSON.parse(payloads[0]).text.length, 600_000);
+});
+
+test("joins a large line fed in small chunks without losing characters", () => {
+  const payloads = [];
+  const reader = new SseReader((payload) => payloads.push(payload));
+  reader.push("data: ");
+  const chunk = "b".repeat(1024);
+  for (let index = 0; index < 1024; index += 1) reader.push(chunk);
+  assert.deepEqual(payloads, []);
+  reader.push("\n\n");
+  assert.equal(payloads.length, 1);
+  assert.equal(payloads[0].length, 1024 * 1024);
+});
+
+test("handles a CRLF split between the carriage return and the newline", () => {
+  const { payloads } = collect("data: one\r", "\n\r\n");
+  assert.deepEqual(payloads, ["one"]);
+});
+
+test("throws SearchError when one line exceeds the buffer cap", () => {
+  const reader = new SseReader(() => {});
+  reader.push("data: ");
+  const chunk = "x".repeat(1024 * 1024);
+  assert.throws(() => {
+    for (let index = 0; index < 9; index += 1) reader.push(chunk);
+  }, SearchError);
+});
+
+test("throws SearchError when multi-line data accumulates past the cap", () => {
+  const reader = new SseReader(() => {});
+  const line = `data: ${"y".repeat(1024 * 1024)}\n`;
+  assert.throws(() => {
+    for (let index = 0; index < 9; index += 1) reader.push(line);
+  }, SearchError);
+});
+
+test("readSse cancels the response reader when the buffer cap is exceeded", async () => {
+  let cancelled = false;
+  const piece = new TextEncoder().encode("x".repeat(1024 * 1024));
+  const response = new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("data: "));
+      },
+      pull(controller) {
+        controller.enqueue(piece);
+      },
+      cancel() {
+        cancelled = true;
+      },
+    }),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+
+  await assert.rejects(readSse(response, () => {}), SearchError);
+  assert.equal(cancelled, true);
 });

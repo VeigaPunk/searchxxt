@@ -11,7 +11,7 @@ import {
   normalizeSettings,
 } from "./lib/storage.js";
 import { api } from "./lib/browser-api.js";
-import { PENDING_QUERY_KEY } from "./lib/session.js";
+import { PENDING_QUERY_KEY, pendingMatchesWindow } from "./lib/session.js";
 import { providerLabel, providerModule } from "./providers/index.js";
 import { answerPlainText, renderAnswer } from "./lib/render.js";
 import { sanitizeDetail } from "./lib/errors.js";
@@ -72,6 +72,8 @@ let latestRun = null;
 /** The provider of the latest run: the header names it while it answers, Retry reuses it. */
 let runProvider = null;
 let noticeKind = null;
+/** The failure behind a failure notice, so a key change can clear it once settings update. */
+let noticeFailure = null;
 let lastQuery = "";
 /** True once the current run has delivered answer text. */
 let writing = false;
@@ -194,6 +196,7 @@ function syncHome() {
 function showNotice(message, options = {}) {
   const previous = document.activeElement;
   noticeKind = options.kind ?? "error";
+  noticeFailure = options.failure ?? null;
   const guidance = noticeKind === "config";
   elements.notice.classList.toggle("is-info", guidance);
   // Guidance is a status; a failure is an alert. Only the message is live, not the actions.
@@ -209,6 +212,7 @@ function showNotice(message, options = {}) {
 
 function hideNotice() {
   noticeKind = null;
+  noticeFailure = null;
   elements.notice.hidden = true;
   elements.notice.classList.remove("is-info");
   elements.noticeMessage.textContent = "";
@@ -581,9 +585,12 @@ async function startAsk(query, runner, { fromComposer = false } = {}) {
       error instanceof SearchError
         ? error
         : new SearchError("unknown", error?.message || "Something went wrong. Try again.");
-    const needsSettings = failure.kind === "unauthorized" || failure.kind === "out_of_credits";
-    // Auth and credit failures need a settings change, not a retry; the rest
-    // (network, server, rate limit, unknown) are worth retrying in place.
+    const needsSettings =
+      failure.kind === "unauthorized" ||
+      failure.kind === "out_of_credits" ||
+      failure.kind === "unknown";
+    // Only an unauthorized key cannot be retried before a settings change; credit
+    // and transient failures can also be retried in place.
     // A provider's SearchError is already sanitized; an exception the provider
     // did not shape is not, so only that path needs the key redacted.
     const message =
@@ -592,7 +599,8 @@ async function startAsk(query, runner, { fromComposer = false } = {}) {
         : sanitizeDetail(failure.message, { max: 400, secrets: [runner.apiKey] });
     showNotice(message || "Something went wrong. Try again.", {
       settings: needsSettings,
-      retry: !needsSettings,
+      retry: failure.kind !== "unauthorized",
+      failure: { provider: runner.id, kind: failure.kind, apiKey: runner.apiKey },
     });
   } finally {
     if (latestRun === controller) {
@@ -622,7 +630,28 @@ function applySettings(value) {
   updateProviderLabel();
   // The notice first, so a field that turns unusable hands focus to its Open settings.
   syncAvailability();
+  // A replaced (or removed) key for the failed provider clears the stale failure;
+  // an unchanged key after a credit top-up keeps it, with Retry available.
+  if (
+    !activeRun &&
+    noticeFailure &&
+    (noticeFailure.kind === "unauthorized" || noticeFailure.kind === "out_of_credits") &&
+    settings.keys[noticeFailure.provider] !== noticeFailure.apiKey &&
+    effectiveProvider(settings)
+  ) {
+    hideNotice();
+  }
   syncControls();
+}
+
+async function currentWindowId() {
+  if (!api.windows?.getCurrent) return null;
+  try {
+    const current = await api.windows.getCurrent();
+    return typeof current?.id === "number" ? current.id : null;
+  } catch {
+    return null;
+  }
 }
 
 async function clearPending() {
@@ -633,6 +662,11 @@ async function acceptPending(pending) {
   if (!pending || typeof pending !== "object") return;
   const id = pending.id;
   if (typeof id !== "string" || !id || handledPending.has(id)) return;
+  if (typeof pending.windowId === "number") {
+    const windowId = await currentWindowId();
+    if (!pendingMatchesWindow(pending, windowId)) return;
+  }
+  if (handledPending.has(id)) return;
   handledPending.add(id);
 
   try {
@@ -709,17 +743,16 @@ elements.form.addEventListener("click", (event) => {
 elements.answer.addEventListener("pointerdown", () => {
   pointerInAnswer = true;
 });
-window.addEventListener("pointerup", () => {
+function releasePointer() {
   if (!pointerInAnswer) return;
   pointerInAnswer = false;
   if (renderQueued) {
     renderQueued = false;
     scheduleRender();
   }
-});
-window.addEventListener("pointercancel", () => {
-  pointerInAnswer = false;
-});
+}
+window.addEventListener("pointerup", releasePointer);
+window.addEventListener("pointercancel", releasePointer);
 
 elements.stop.addEventListener("click", stopActiveRun);
 elements.noticeRetry.addEventListener("click", retry);

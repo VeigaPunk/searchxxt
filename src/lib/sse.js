@@ -2,7 +2,16 @@
 // comments and non-`data` fields are ignored, multi-line `data:` payloads are joined
 // with "\n", a blank line dispatches the event, and `[DONE]` ends the stream.
 
+import { SearchError } from "./contract.js";
+
 const DONE = "[DONE]";
+/**
+ * Longest partial line or buffered event payload, in characters. Sized well above
+ * a full response.completed snapshot of a 400,000-character answer (JSON escapes
+ * and sources included), yet bounded so a broken stream cannot grow without limit.
+ */
+const MAX_BUFFER_CHARS = 8 * 1024 * 1024;
+const TOO_LARGE_MESSAGE = "The provider's response is too large to read. Try again.";
 
 /**
  * Splits a chunked byte stream into text, without ever holding back a partial
@@ -21,7 +30,7 @@ export class TextChunkDecoder {
 
 /**
  * Incremental SSE line reader. Feed it decoded text; it calls `onPayload` once per
- * complete event. It never buffers a partial line across `push` calls.
+ * complete event. A partial line is held until its newline arrives, capped in size.
  */
 export class SseReader {
   /**
@@ -36,20 +45,21 @@ export class SseReader {
     this.finished = false;
   }
 
-  /** Feeds decoded stream text; a line split across calls is joined back first. */
+  /** Feeds decoded stream text; scans only [text], merging held text into its line. */
   push(text) {
     if (this.finished) return;
-    const input = this.pending + text;
-    this.pending = "";
     let start = 0;
     for (;;) {
-      const newline = input.indexOf("\n", start);
+      const newline = text.indexOf("\n", start);
       if (newline < 0) break;
-      this.#line(input.slice(start, newline));
-      start = newline + 1;
+      const line = this.pending + text.slice(start, newline);
+      this.pending = "";
+      this.#line(line);
       if (this.finished) return;
+      start = newline + 1;
     }
-    this.pending = input.slice(start);
+    this.pending += text.slice(start);
+    this.#assertWithinCap();
   }
 
   /** Ends the stream: dispatches a trailing line and any event that never got its blank line. */
@@ -78,6 +88,13 @@ export class SseReader {
     let value = colon >= 0 ? line.slice(colon + 1) : "";
     if (value.startsWith(" ")) value = value.slice(1);
     this.data += this.data ? `\n${value}` : value;
+    this.#assertWithinCap();
+  }
+
+  #assertWithinCap() {
+    if (this.pending.length > MAX_BUFFER_CHARS || this.data.length > MAX_BUFFER_CHARS) {
+      throw new SearchError("server", TOO_LARGE_MESSAGE);
+    }
   }
 
   #dispatch() {

@@ -97,7 +97,7 @@ Search is an independent project. It is not affiliated with, endorsed by or spon
 
 ## Your choices
 
-- **Remove a key.** In the extension's Options page, press **Remove** next to a provider. The key is deleted from local storage immediately. If it was your default provider, that selection is dropped too.
+- **Remove a key.** In the extension's Options page, press **Remove** next to a provider. The key is deleted from local storage immediately. If it was your default provider, the default moves to another provider that still has a key, or is cleared when none does.
 - **Clear extension data.** You can clear the extension's stored data from your browser's extension settings. This removes the keys and preferences.
 - **Uninstall.** Removing the extension deletes its local storage, including any keys you saved.
 - **Stop a request.** The side panel's **Stop** button aborts the request that is streaming.

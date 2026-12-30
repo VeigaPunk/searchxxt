@@ -7,6 +7,12 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-30
+
+### Changed
+
+- The minimum selection length is clamped to 1..1000; the default is 9.
+
 ## [0.2.0] - 2026-12-13
 
 ### Added

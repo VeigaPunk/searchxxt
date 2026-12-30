@@ -44,8 +44,8 @@ test("resolveMinimum clamps to the floor and ceiling", () => {
   assert.equal(resolveMinimum(0), 1);
   assert.equal(resolveMinimum(-5), 1);
   assert.equal(resolveMinimum(1), 1);
-  assert.equal(resolveMinimum(5000), 5000);
-  assert.equal(resolveMinimum(5001), 5000);
+  assert.equal(resolveMinimum(1000), 1000);
+  assert.equal(resolveMinimum(1001), 1000);
 });
 
 test("resolveMinimum accepts numeric strings and truncates fractions", () => {

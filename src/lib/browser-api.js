@@ -175,6 +175,11 @@ export function createBrowserApi(ns) {
       onRemoved: ns.tabs?.onRemoved ?? null,
       create: (properties) => Promise.resolve(ns.tabs.create(properties)),
     },
+    // Firefox for Android has no windows API; callers fall back to untargeted hand-off.
+    windows:
+      typeof ns.windows?.getCurrent === "function"
+        ? { getCurrent: () => Promise.resolve(ns.windows.getCurrent()) }
+        : null,
     /** Cross-engine open used by the click handler and the toolbar action. */
     openPanel,
     /** Restricts settings storage to extension contexts where the API exists. */
