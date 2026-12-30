@@ -85,6 +85,12 @@ function chromeNamespace(overrides = {}) {
     },
     action: { onClicked: eventStub() },
     tabs: { onUpdated: eventStub(), onRemoved: eventStub(), async create() {} },
+    windows: {
+      async getCurrent() {
+        calls.push(["windows.getCurrent"]);
+        return { id: 17 };
+      },
+    },
     ...overrides,
   };
   return ns;
@@ -141,6 +147,11 @@ function firefoxNamespace() {
         calls.push(["tabs.create", properties]);
       },
     },
+    windows: {
+      async getCurrent() {
+        return { id: 23 };
+      },
+    },
   };
 }
 
@@ -149,6 +160,7 @@ function androidNamespace() {
   const ns = firefoxNamespace();
   delete ns.sidebarAction;
   delete ns.menus;
+  delete ns.windows;
   return ns;
 }
 
@@ -288,6 +300,17 @@ test("setAccessLevel is used when present and skipped when absent", async () => 
   const chrome = createBrowserApi(ns);
   assert.equal(await chrome.restrictStorage(), true);
   assert.deepEqual(levels, [{ accessLevel: "TRUSTED_CONTEXTS" }]);
+});
+
+test("windows.getCurrent is promise-based where present and null on Android", async () => {
+  const ns = chromeNamespace();
+  const chrome = createBrowserApi(ns);
+  assert.deepEqual(await chrome.windows.getCurrent(), { id: 17 });
+  assert.deepEqual(ns.calls, [["windows.getCurrent"]]);
+
+  const firefox = createBrowserApi(firefoxNamespace());
+  assert.deepEqual(await firefox.windows.getCurrent(), { id: 23 });
+  assert.equal(createBrowserApi(androidNamespace()).windows, null);
 });
 
 test("listeners are the browser's own objects, so registration stays synchronous", () => {

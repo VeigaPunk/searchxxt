@@ -1,6 +1,6 @@
 # Store submission kit — Search
 
-Version 0.2.0 · Last updated 2026-12-13 · Generated from `store/listing.json`.
+Version 0.2.1 · Last updated 2026-12-13 · Generated from `store/listing.json`.
 
 Edit `store/listing.json` and run `npm run listing` to regenerate this file. `npm run release` fails if the two drift apart.
 
@@ -314,7 +314,7 @@ Not required. The package contains readable, unbundled ES modules; no minifier, 
 
 | Field | Value |
 | --- | --- |
-| Version | 0.2.0 |
+| Version | 0.2.1 |
 | Last updated | 2026-12-13 |
 | Manifest version | 3 |
 | Minimum Chrome version | 116 |
@@ -331,4 +331,4 @@ Not required. The package contains readable, unbundled ES modules; no minifier, 
 - [ ] Chrome Web Store: name, short description, detailed description, category, language, icon, 3 screenshots, small tile, marquee, privacy practices, permission justifications, remote code = No, data disclosures.
 - [ ] Microsoft Edge Add-ons: description with no URLs, category, logo 300×300, 3 screenshots, small and large promo tiles, search terms, privacy page, notes for certification.
 - [ ] Firefox AMO: summary, description, category, MIT license, 3 screenshots, reviewer notes, data collection declaration (authentication information, search terms, website content), gecko id `search@searchxxt`.
-- [ ] Version 0.2.0 is higher than every version already uploaded to each store (see `store/SUBMISSIONS.md`).
+- [ ] Version 0.2.1 is higher than every version already uploaded to each store (see `store/SUBMISSIONS.md`).

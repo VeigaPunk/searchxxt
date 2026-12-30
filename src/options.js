@@ -90,6 +90,17 @@ export function withoutKey(settings, id) {
   return { keys, defaultProvider, minSelectionLength: settings.minSelectionLength };
 }
 
+/** The confirmation shown before removing [id]'s saved key. */
+export function removeConfirmText(settings, id) {
+  const provider = PROVIDERS[id];
+  const base = `Remove the saved ${provider.label} API key? Searches with ${provider.label} stop until you add one again.`;
+  if (settings.defaultProvider !== id) return base;
+  const next = withoutKey(settings, id).defaultProvider;
+  return next
+    ? `${base} ${PROVIDERS[next].label} will become the default provider.`
+    : `${base} No other provider has a saved key, so no default will remain.`;
+}
+
 let store = null;
 
 /** Canonical stored settings; null until the first load finishes. */
@@ -466,6 +477,7 @@ function createProviderRow(id) {
     check,
     checkSpinner,
     confirm,
+    confirmText,
     confirmCancel,
     status,
     state: null,
@@ -591,6 +603,7 @@ function closeReplace(row) {
 
 function openRemoveConfirm(row) {
   if (!settings || row.busy || !settings.keys[row.id]) return;
+  row.confirmText.textContent = removeConfirmText(settings, row.id);
   row.confirm.hidden = false;
   row.confirmCancel.focus();
 }

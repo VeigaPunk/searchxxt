@@ -8,7 +8,7 @@ import { PROVIDERS, PROVIDER_IDS, isProviderId } from "./contract.js";
 export const DEFAULT_MIN_SELECTION = 9;
 /** A threshold outside this range is clamped; 1 is the smallest useful setting. */
 export const MIN_SELECTION_FLOOR = 1;
-export const MIN_SELECTION_CEILING = 5000;
+export const MIN_SELECTION_CEILING = 1000;
 
 /** The `chrome.storage.local` key holding every setting. */
 export const SETTINGS_KEY = "search.settings";

@@ -79,7 +79,7 @@ const MINIMUM_CASES = [
   [12.9, 12],
   ["abc", DEFAULT_MIN_SELECTION],
   [null, 1],
-  [99999, 5000],
+  [99999, 1000],
 ];
 
 for (const [input, expected] of MINIMUM_CASES) {

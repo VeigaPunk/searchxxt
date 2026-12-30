@@ -97,6 +97,7 @@ test("a search click opens the side panel first, then queues the question", () =
   const pending = items[PENDING_QUERY_KEY];
   assert.equal(pending.query, "the highlighted text");
   assert.equal(pending.provider, "exa");
+  assert.equal(pending.windowId, 7);
   assert.equal(typeof pending.id, "string");
 });
 
@@ -171,4 +172,10 @@ test("the queued provider is the effective one, not any stored key", () => {
     chrome: api,
   });
   assert.equal(calls[1][1][PENDING_QUERY_KEY].provider, "brave");
+});
+
+test("a click without a window id still queues an untargeted question", () => {
+  const { calls, api } = fakeChrome();
+  runMenuClick(click("a long enough selection"), undefined, { settings: settings(), chrome: api });
+  assert.equal(calls[1][1][PENDING_QUERY_KEY].windowId, null);
 });

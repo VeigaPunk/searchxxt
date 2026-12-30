@@ -52,7 +52,7 @@ export function runMenuClick(info, tab, deps) {
   try {
     Promise.resolve(
       api.storage.session.set({
-        [PENDING_QUERY_KEY]: createPendingQuery(decision.query, decision.provider),
+        [PENDING_QUERY_KEY]: createPendingQuery(decision.query, decision.provider, tab?.windowId),
       }),
     ).catch((error) => {
       log("Search: could not hand the question to the side panel.", error);

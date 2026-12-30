@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { minLengthOutcome, stepperEdges, withoutKey } from "../src/options.js";
+import { minLengthOutcome, removeConfirmText, stepperEdges, withoutKey } from "../src/options.js";
 import { normalizeSettings } from "../src/lib/storage.js";
 
 test("a whole number in range is saved as typed", () => {
   assert.deepEqual(minLengthOutcome("12"), { value: 12, tone: "success", message: "Saved." });
-  assert.deepEqual(minLengthOutcome(" 5000 "), { value: 5000, tone: "success", message: "Saved." });
+  assert.deepEqual(minLengthOutcome(" 1000 "), { value: 1000, tone: "success", message: "Saved." });
 });
 
 test("an empty or non-numeric field is refused, not silently reset", () => {
@@ -14,7 +14,7 @@ test("an empty or non-numeric field is refused, not silently reset", () => {
     const outcome = minLengthOutcome(raw);
     assert.equal(outcome.value, null, String(raw));
     assert.equal(outcome.tone, "error");
-    assert.equal(outcome.message, "Enter a whole number from 1 to 5000.");
+    assert.equal(outcome.message, "Enter a whole number from 1 to 1000.");
   }
 });
 
@@ -29,10 +29,15 @@ test("out-of-range and fractional values say how they were corrected", () => {
     tone: "success",
     message: "1 is the smallest length. Saved as 1.",
   });
-  assert.deepEqual(minLengthOutcome("9000"), {
-    value: 5000,
+  assert.deepEqual(minLengthOutcome("1001"), {
+    value: 1000,
     tone: "success",
-    message: "5000 is the largest length. Saved as 5000.",
+    message: "1000 is the largest length. Saved as 1000.",
+  });
+  assert.deepEqual(minLengthOutcome("9000"), {
+    value: 1000,
+    tone: "success",
+    message: "1000 is the largest length. Saved as 1000.",
   });
   assert.deepEqual(minLengthOutcome("2.5"), {
     value: 2,
@@ -42,7 +47,7 @@ test("out-of-range and fractional values say how they were corrected", () => {
 });
 
 test("the value reported is the one storage keeps", () => {
-  for (const raw of ["0", "1", "7", "2.9", "5000", "5001", "1e3", "-3"]) {
+  for (const raw of ["0", "1", "7", "2.9", "1000", "1001", "1e3", "-3"]) {
     const { value } = minLengthOutcome(raw);
     assert.equal(normalizeSettings({ minSelectionLength: value }).minSelectionLength, value, raw);
   }
@@ -78,6 +83,26 @@ test("the stepper disables only the direction that would leave the range", () =>
   assert.deepEqual(stepperEdges("1"), { down: true, up: false });
   assert.deepEqual(stepperEdges("0"), { down: true, up: false });
   assert.deepEqual(stepperEdges("9"), { down: false, up: false });
-  assert.deepEqual(stepperEdges("5000"), { down: false, up: true });
+  assert.deepEqual(stepperEdges("1000"), { down: false, up: true });
   assert.deepEqual(stepperEdges("9000"), { down: false, up: true });
+});
+
+test("removing the default names the provider that takes over", () => {
+  const message = removeConfirmText({ keys: ALL, defaultProvider: "exa", minSelectionLength: 9 }, "exa");
+  assert.match(message, /Searches with Exa stop/);
+  assert.match(message, /Parallel will become the default provider\./);
+});
+
+test("removing the last default names that no default will remain", () => {
+  const message = removeConfirmText(
+    { keys: { exa: ALL.exa }, defaultProvider: "exa", minSelectionLength: 9 },
+    "exa",
+  );
+  assert.match(message, /No other provider has a saved key, so no default will remain\./);
+});
+
+test("removing a non-default key keeps the default and leaves the warning unchanged", () => {
+  const before = { keys: ALL, defaultProvider: "brave", minSelectionLength: 9 };
+  const message = removeConfirmText(before, "parallel");
+  assert.equal(message, "Remove the saved Parallel API key? Searches with Parallel stop until you add one again.");
 });

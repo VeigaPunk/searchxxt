@@ -8,6 +8,7 @@
 // walk is bounded: the report is capped at MAX_LENGTH characters and stops there.
 
 (() => {
+  // Keep in step with MIN_SELECTION_CEILING in src/lib/storage.js.
   const MAX_LENGTH = 1000;
   // Nodes one report may visit. A normal selection needs dozens; the cap keeps
   // a page with overwhelmingly hidden text from stalling the tab.

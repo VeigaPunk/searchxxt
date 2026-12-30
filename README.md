@@ -86,7 +86,7 @@ Firefox for Android 142 or newer is supported. The same AMO-signed add-on instal
 | --- | --- | --- |
 | API keys | none | One per provider. A key is stored only after **Check and save** accepts it. |
 | Default provider | none | Limited to providers with a stored key; it is the only provider searched with. |
-| Minimum selection length | 9 | Clamped to 1..5000. Shorter selections do not get a context-menu entry. |
+| Minimum selection length | 9 | Clamped to 1..1000. Shorter selections do not get a context-menu entry. |
 | Appearance | System | System, Light or Dark. A display preference kept in the extension pages' own `localStorage` on this device; it is not part of the settings record and never leaves the browser. |
 
 ## Privacy
@@ -160,7 +160,7 @@ dist/
 npm run release
 ```
 
-`npm run release` runs `node tools/package.mjs`. The current version is 0.2.0. It builds all three targets, writes the per-store submission bundles, checks that a second build produces identical zip and bundle bytes, validates everything, and writes `dist/release.json` with the size and SHA-256 hash of every archive:
+`npm run release` runs `node tools/package.mjs`. The current version is 0.2.1. It builds all three targets, writes the per-store submission bundles, checks that a second build produces identical zip and bundle bytes, validates everything, and writes `dist/release.json` with the size and SHA-256 hash of every archive:
 
 ```text
 dist/
